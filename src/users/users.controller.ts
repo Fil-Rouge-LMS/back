@@ -1,8 +1,11 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Get, Patch } from '@nestjs/common';
 import type { SessionUser } from '../common/authenticated-request.js';
 import { AllowPendingPasswordChange } from '../common/decorators/allow-pending-password-change.decorator.js';
 import { CurrentUser } from '../common/decorators/current-user.decorator.js';
+import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe.js';
 import { UsersService } from './users.service.js';
+import { updateProfileSchema } from '../schemas/user.schema.js';
+import type { UpdateProfileInput } from '../schemas/user.schema.js';
 
 @Controller('users')
 export class UsersController {
@@ -16,6 +19,18 @@ export class UsersController {
     return {
       status: 'success',
       data: await this.usersService.getProfile(user),
+    };
+  }
+
+  @Patch('me')
+  @AllowPendingPasswordChange()
+  async updateMe(
+    @CurrentUser() user: SessionUser,
+    @Body(new ZodValidationPipe(updateProfileSchema)) body: UpdateProfileInput,
+  ) {
+    return {
+      status: 'success',
+      data: await this.usersService.updateProfile(user, body),
     };
   }
 }
