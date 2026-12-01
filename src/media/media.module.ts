@@ -1,13 +1,17 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import { AuthModule } from '../auth/auth.module.js';
 import { MediaController } from './media.controller.js';
+import { MediaRepository } from './media.repository.js';
 import { MediaService } from './media.service.js';
 import { S3_CLIENT, s3ClientProvider } from './s3.provider.js';
 
-// Not global, unlike DbModule: only this module talks to the bucket.
+// The S3 client is not global, unlike DbModule: only this module talks to
+// the bucket. AuthModule provides AuthRepository, to read the caller's roles.
 @Module({
+  imports: [AuthModule],
   controllers: [MediaController],
-  providers: [MediaService, s3ClientProvider],
+  providers: [MediaService, MediaRepository, s3ClientProvider],
 })
 export class MediaModule implements OnApplicationShutdown {
   constructor(@Inject(S3_CLIENT) private readonly s3: S3Client) {}

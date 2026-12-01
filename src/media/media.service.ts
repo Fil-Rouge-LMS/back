@@ -1,12 +1,28 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import { AuthRepository } from '../auth/auth.repository.js';
+import { canManageCourse } from '../catalogue/course-access.js';
+import type { Image } from '../db/schema/index.js';
 import {
   IMAGE_EXTENSIONS,
+  type RegisterImageRequest,
   type UploadUrlRequest,
 } from '../schemas/media.schema.js';
+import { MediaRepository } from './media.repository.js';
 import { S3_CLIENT } from './s3.provider.js';
 
 // Long enough to upload 5 MB on a slow connection, short enough that a
@@ -19,7 +35,7 @@ export type UploadUrl = {
   expiresIn: number;
 };
 
-// Signs the upload URLs for the bucket.
+// Signs the upload URLs and records the uploaded images.
 @Injectable()
 export class MediaService {
   private readonly bucket: string;
@@ -27,6 +43,8 @@ export class MediaService {
   constructor(
     @Inject(S3_CLIENT) private readonly s3: S3Client,
     config: ConfigService,
+    private readonly mediaRepository: MediaRepository,
+    private readonly authRepository: AuthRepository,
   ) {
     this.bucket = config.getOrThrow<string>('S3_BUCKET');
   }
@@ -54,5 +72,76 @@ export class MediaService {
     });
 
     return { uploadUrl, key, expiresIn: UPLOAD_URL_TTL_SECONDS };
+  }
+
+  // Step 2 of an upload: once the file is in the bucket, record its row.
+  // Checks go from the cheapest (database) to the slowest (bucket).
+  async registerImage(
+    { key, alt, lessonId }: RegisterImageRequest,
+    userId: string,
+  ): Promise<Image> {
+    if (lessonId) {
+      await this.assertCanEditLesson(lessonId, userId);
+    }
+
+    if (!(await this.fileExists(key))) {
+      throw new BadRequestException({
+        status: 'fail',
+        data: {
+          key: "Fichier introuvable : envoyez l'image avant de l'enregistrer.",
+        },
+      });
+    }
+
+    const created = await this.mediaRepository.insertImage({
+      storageKey: key,
+      alt,
+      lessonId: lessonId ?? null,
+    });
+    if (!created) {
+      throw new ConflictException({
+        status: 'fail',
+        data: { key: 'Cette image est déjà enregistrée.' },
+      });
+    }
+    return created;
+  }
+
+  // Same rule as the lesson itself: the creator of the course, or an admin.
+  private async assertCanEditLesson(lessonId: string, userId: string) {
+    const lessonCourse = await this.mediaRepository.findLessonCourse(lessonId);
+    if (!lessonCourse) {
+      throw new NotFoundException({
+        status: 'fail',
+        data: { lessonId: 'Leçon introuvable.' },
+      });
+    }
+
+    const roles = await this.authRepository.findRoleLabels(userId);
+    if (!canManageCourse(lessonCourse, { id: userId, roles })) {
+      throw new ForbiddenException({
+        status: 'fail',
+        data: { message: "Vous n'avez pas accès à cette leçon." },
+      });
+    }
+  }
+
+  // HEAD reads the metadata of a file without downloading it.
+  private async fileExists(key: string): Promise<boolean> {
+    try {
+      await this.s3.send(
+        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+      );
+      return true;
+    } catch (error) {
+      // 404: the file is not in the bucket. Any other error (network,
+      // credentials) is a server problem and must not look like a 400.
+      const status = (error as { $metadata?: { httpStatusCode?: number } })
+        .$metadata?.httpStatusCode;
+      if (status === 404) {
+        return false;
+      }
+      throw error;
+    }
   }
 }

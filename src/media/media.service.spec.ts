@@ -1,4 +1,15 @@
+import { S3Client } from '@aws-sdk/client-s3';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { AuthRepository } from '../auth/auth.repository.js';
+import type { RoleLabel } from '../common/roles.js';
+import type { Image } from '../db/schema/index.js';
+import type { MediaRepository } from './media.repository.js';
 import { MediaService, UPLOAD_URL_TTL_SECONDS } from './media.service.js';
 import { createS3Client } from './s3.provider.js';
 
@@ -11,7 +22,13 @@ const config = new ConfigService({
   S3_SECRET_ACCESS_KEY: 'test-secret',
 });
 
-const service = new MediaService(createS3Client(config), config);
+// createUploadUrl only uses the S3 client: the repositories are not called.
+const service = new MediaService(
+  createS3Client(config),
+  config,
+  {} as MediaRepository,
+  {} as AuthRepository,
+);
 
 describe('MediaService.createUploadUrl', () => {
   it('builds a random key with the extension of the type', async () => {
@@ -65,5 +82,113 @@ describe('MediaService.createUploadUrl', () => {
 
     expect(expiresIn).toBe(UPLOAD_URL_TTL_SECONDS);
     expect(new URL(uploadUrl).searchParams.get('X-Amz-Expires')).toBe('300');
+  });
+});
+
+describe('MediaService.registerImage', () => {
+  const key = 'images/7d4242ab-a19a-4fd3-9bbf-0d3c9249ce3c.png';
+  const lessonId = '0b9f6f0e-8c5a-4d3e-9a51-2f1c6d7e8a90';
+  const saved: Image = {
+    id: 'image-1',
+    storageKey: key,
+    alt: 'Schéma du clavier',
+    uploadedAt: new Date(),
+    lessonId: null,
+  };
+
+  // Fakes for the bucket and the database. Each test sets what they answer.
+  let send: ReturnType<typeof vi.fn>;
+  let mediaRepository: {
+    findLessonCourse: ReturnType<typeof vi.fn>;
+    insertImage: ReturnType<typeof vi.fn>;
+  };
+  let roles: RoleLabel[];
+  let registering: MediaService;
+
+  beforeEach(() => {
+    send = vi.fn().mockResolvedValue({}); // HEAD: the file exists
+    mediaRepository = {
+      findLessonCourse: vi.fn().mockResolvedValue({ creatorId: 'teacher-1' }),
+      insertImage: vi.fn().mockResolvedValue(saved),
+    };
+    roles = ['TEACHER'];
+    registering = new MediaService(
+      { send } as unknown as S3Client,
+      config,
+      mediaRepository as unknown as MediaRepository,
+      { findRoleLabels: async () => roles } as unknown as AuthRepository,
+    );
+  });
+
+  it('records a cover image (no lesson)', async () => {
+    const created = await registering.registerImage(
+      { key, alt: 'Schéma du clavier' },
+      'teacher-1',
+    );
+
+    expect(created).toBe(saved);
+    expect(mediaRepository.insertImage).toHaveBeenCalledWith({
+      storageKey: key,
+      alt: 'Schéma du clavier',
+      lessonId: null,
+    });
+    expect(mediaRepository.findLessonCourse).not.toHaveBeenCalled();
+  });
+
+  it('records an image of a lesson of my own course', async () => {
+    await registering.registerImage({ key, alt: 'x', lessonId }, 'teacher-1');
+
+    expect(mediaRepository.insertImage).toHaveBeenCalledWith(
+      expect.objectContaining({ lessonId }),
+    );
+  });
+
+  it('answers 404 for an unknown lesson', async () => {
+    mediaRepository.findLessonCourse.mockResolvedValue(undefined);
+
+    await expect(
+      registering.registerImage({ key, alt: 'x', lessonId }, 'teacher-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("answers 403 for a lesson of another teacher's course", async () => {
+    await expect(
+      registering.registerImage({ key, alt: 'x', lessonId }, 'teacher-2'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(mediaRepository.insertImage).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin attach an image to any lesson', async () => {
+    roles = ['ADMIN'];
+
+    await expect(
+      registering.registerImage({ key, alt: 'x', lessonId }, 'admin-1'),
+    ).resolves.toBe(saved);
+  });
+
+  it('answers 400 when the file is not in the bucket', async () => {
+    send.mockRejectedValue({ $metadata: { httpStatusCode: 404 } });
+
+    await expect(
+      registering.registerImage({ key, alt: 'x' }, 'teacher-1'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(mediaRepository.insertImage).not.toHaveBeenCalled();
+  });
+
+  it('lets a bucket outage fail as a server error, not a 400', async () => {
+    const outage = new Error('network down');
+    send.mockRejectedValue(outage);
+
+    await expect(
+      registering.registerImage({ key, alt: 'x' }, 'teacher-1'),
+    ).rejects.toBe(outage);
+  });
+
+  it('answers 409 when the key is already recorded', async () => {
+    mediaRepository.insertImage.mockResolvedValue(undefined);
+
+    await expect(
+      registering.registerImage({ key, alt: 'x' }, 'teacher-1'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });
