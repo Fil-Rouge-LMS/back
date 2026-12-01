@@ -46,6 +46,7 @@ services:
       S3_BUCKET: ${S3_BUCKET}
       S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      IMAGE_CLEANUP_ENABLED: ${IMAGE_CLEANUP_ENABLED:-false}
     ports:
       - "${PORT}:${PORT}"
     depends_on:

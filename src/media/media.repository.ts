@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull, lt, notExists } from 'drizzle-orm';
 import type { Database } from '../db/db.module.js';
 import { DRIZZLE } from '../db/db.module.js';
 import {
@@ -47,5 +47,41 @@ export class MediaRepository {
       .onConflictDoNothing({ target: image.storageKey })
       .returning();
     return row;
+  }
+
+  // Cleanup, step 1. An orphan row: no lesson, used as cover by no course
+  // and no module, and older than the given date (an image just uploaded
+  // may not be used yet). Returns the number of deleted rows.
+  async deleteOrphanImages(uploadedBefore: Date): Promise<number> {
+    const deleted = await this.db
+      .delete(image)
+      .where(
+        and(
+          isNull(image.lessonId),
+          lt(image.uploadedAt, uploadedBefore),
+          notExists(
+            this.db
+              .select({ id: course.id })
+              .from(course)
+              .where(eq(course.coverImageId, image.id)),
+          ),
+          notExists(
+            this.db
+              .select({ id: courseModule.id })
+              .from(courseModule)
+              .where(eq(courseModule.coverImageId, image.id)),
+          ),
+        ),
+      )
+      .returning({ id: image.id });
+    return deleted.length;
+  }
+
+  // Cleanup, step 2: every key still referenced by a row.
+  async findAllStorageKeys(): Promise<Set<string>> {
+    const rows = await this.db
+      .select({ storageKey: image.storageKey })
+      .from(image);
+    return new Set(rows.map((row) => row.storageKey));
   }
 }

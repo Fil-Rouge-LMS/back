@@ -1,6 +1,8 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
+import { ImageCleanupScheduler } from './image-cleanup.scheduler.js';
+import { ImageCleanupService } from './image-cleanup.service.js';
 import { ImageDisplayController } from './image-display.controller.js';
 import { MediaController } from './media.controller.js';
 import { MediaRepository } from './media.repository.js';
@@ -12,7 +14,13 @@ import { S3_CLIENT, s3ClientProvider } from './s3.provider.js';
 @Module({
   imports: [AuthModule],
   controllers: [MediaController, ImageDisplayController],
-  providers: [MediaService, MediaRepository, s3ClientProvider],
+  providers: [
+    MediaService,
+    MediaRepository,
+    ImageCleanupService,
+    ImageCleanupScheduler,
+    s3ClientProvider,
+  ],
 })
 export class MediaModule implements OnApplicationShutdown {
   constructor(@Inject(S3_CLIENT) private readonly s3: S3Client) {}
