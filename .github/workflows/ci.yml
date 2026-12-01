@@ -42,6 +42,13 @@ jobs:
       # Test-only values, used by the Better Auth e2e tests.
       BETTER_AUTH_SECRET: test-only-secret-for-ci-at-least-32-characters
       BETTER_AUTH_URL: http://localhost:3000
+      # Fake storage values: the tests never call the bucket.
+      # Signing a URL is a local computation and needs no network.
+      S3_ENDPOINT: https://s3.example.com
+      S3_REGION: test-region
+      S3_BUCKET: test-bucket
+      S3_ACCESS_KEY_ID: test-key-id
+      S3_SECRET_ACCESS_KEY: test-secret
 
     steps:
       # Récupère les fichiers du dépôt sur la machine d'exécution.
