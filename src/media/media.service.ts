@@ -1,4 +1,5 @@
 import {
+  GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -29,13 +30,16 @@ import { S3_CLIENT } from './s3.provider.js';
 // leaked URL is quickly useless.
 export const UPLOAD_URL_TTL_SECONDS = 5 * 60;
 
+// The bucket is private: an image is read through a signed URL, valid 1 h.
+export const READ_URL_TTL_SECONDS = 60 * 60;
+
 export type UploadUrl = {
   uploadUrl: string;
   key: string;
   expiresIn: number;
 };
 
-// Signs the upload URLs and records the uploaded images.
+// Signs the upload and read URLs, and records the uploaded images.
 @Injectable()
 export class MediaService {
   private readonly bucket: string;
@@ -105,6 +109,23 @@ export class MediaService {
       });
     }
     return created;
+  }
+
+  // Signed URL to read an image. The URL is built on each call: nothing
+  // is stored, so changing the bucket or the provider needs no migration.
+  async getImageUrl(id: string): Promise<string> {
+    const key = await this.mediaRepository.findImageKey(id);
+    if (!key) {
+      throw new NotFoundException({
+        status: 'fail',
+        data: { message: 'Image introuvable.' },
+      });
+    }
+    return getSignedUrl(
+      this.s3,
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+      { expiresIn: READ_URL_TTL_SECONDS },
+    );
   }
 
   // Same rule as the lesson itself: the creator of the course, or an admin.

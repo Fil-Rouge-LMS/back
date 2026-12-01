@@ -30,6 +30,15 @@ export class MediaRepository {
     return row;
   }
 
+  // undefined if no image has this id.
+  async findImageKey(id: string): Promise<string | undefined> {
+    const [row] = await this.db
+      .select({ storageKey: image.storageKey })
+      .from(image)
+      .where(eq(image.id, id));
+    return row?.storageKey;
+  }
+
   // undefined if an image already uses this storage key (unique column).
   async insertImage(values: NewImage): Promise<Image | undefined> {
     const [row] = await this.db

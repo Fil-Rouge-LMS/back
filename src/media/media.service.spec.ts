@@ -10,7 +10,11 @@ import type { AuthRepository } from '../auth/auth.repository.js';
 import type { RoleLabel } from '../common/roles.js';
 import type { Image } from '../db/schema/index.js';
 import type { MediaRepository } from './media.repository.js';
-import { MediaService, UPLOAD_URL_TTL_SECONDS } from './media.service.js';
+import {
+  MediaService,
+  READ_URL_TTL_SECONDS,
+  UPLOAD_URL_TTL_SECONDS,
+} from './media.service.js';
 import { createS3Client } from './s3.provider.js';
 
 // Signing is a local computation: these tests never call the bucket.
@@ -190,5 +194,34 @@ describe('MediaService.registerImage', () => {
     await expect(
       registering.registerImage({ key, alt: 'x' }, 'teacher-1'),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('MediaService.getImageUrl', () => {
+  const key = 'images/7d4242ab-a19a-4fd3-9bbf-0d3c9249ce3c.png';
+
+  function serviceWith(found: string | undefined) {
+    return new MediaService(
+      createS3Client(config),
+      config,
+      { findImageKey: async () => found } as unknown as MediaRepository,
+      {} as AuthRepository,
+    );
+  }
+
+  it('signs a read URL to the key of the image, valid 1 h', async () => {
+    const url = new URL(await serviceWith(key).getImageUrl('image-1'));
+
+    expect(url.pathname).toBe(`/test-bucket/${key}`);
+    expect(url.searchParams.get('x-id')).toBe('GetObject');
+    expect(url.searchParams.get('X-Amz-Expires')).toBe(
+      String(READ_URL_TTL_SECONDS),
+    );
+  });
+
+  it('answers 404 for an unknown image', async () => {
+    await expect(
+      serviceWith(undefined).getImageUrl('image-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
