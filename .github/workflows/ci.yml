@@ -39,6 +39,9 @@ jobs:
       DATABASE_PASSWORD: postgres
       DATABASE_NAME: app_test
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/app_test
+      # Test-only values, used by the Better Auth e2e tests.
+      BETTER_AUTH_SECRET: test-only-secret-for-ci-at-least-32-characters
+      BETTER_AUTH_URL: http://localhost:3000
 
     steps:
       # Récupère les fichiers du dépôt sur la machine d'exécution.

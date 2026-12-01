@@ -1,10 +1,13 @@
 // Fills the database with the initial data: `npm run db:seed`.
 // - the three roles (always);
-// - a teacher and a small demo course (outside production only).
+// - demo accounts (student, teacher, admin) and a small demo course (outside
+//   production only).
 // The script can be run again without creating duplicates.
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { createAuth } from '../auth/auth.js';
+import { createAuth } from '../auth/auth.factory.js';
+import { AuthRepository } from '../auth/auth.repository.js';
+import type { RoleLabel } from '../common/roles.js';
 import * as schema from './schema/index.js';
 import {
   choice,
@@ -20,12 +23,43 @@ import {
 
 const db = drizzle(process.env.DATABASE_URL!, { schema });
 const auth = createAuth(db);
+const authRepository = new AuthRepository(db);
 
 const DEMO_TEACHER = {
   name: 'Julien Prof',
+  firstName: 'Julien',
+  lastName: 'Prof',
   email: 'prof@demo.local',
   password: 'Demo1234!',
 };
+
+// The other demo accounts, created when missing. The teacher is created with
+// the demo course.
+const DEMO_ACCOUNTS: {
+  name: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+  role: RoleLabel;
+}[] = [
+  {
+    name: 'Alice Apprenante',
+    firstName: 'Alice',
+    lastName: 'Apprenante',
+    email: 'etudiant@demo.local',
+    password: 'Demo1234!',
+    role: 'STUDENT',
+  },
+  {
+    name: 'Anne Admin',
+    firstName: 'Anne',
+    lastName: 'Admin',
+    email: 'admin@demo.local',
+    password: 'Demo1234!',
+    role: 'ADMIN',
+  },
+];
 
 async function seedRoles() {
   // onConflictDoNothing: a role that already exists (UNIQUE label) is skipped
@@ -34,6 +68,19 @@ async function seedRoles() {
     .values([{ label: 'ADMIN' }, { label: 'TEACHER' }, { label: 'STUDENT' }])
     .onConflictDoNothing();
   console.log('Roles: OK');
+}
+
+async function seedDemoAccounts() {
+  for (const { role: label, ...account } of DEMO_ACCOUNTS) {
+    const existing = await db.query.user.findFirst({
+      where: eq(user.email, account.email),
+    });
+    if (!existing) {
+      const { user: created } = await auth.api.signUpEmail({ body: account });
+      await authRepository.assignRole(created.id, label);
+      console.log(`Demo: ${label} ${account.email} / ${account.password}`);
+    }
+  }
 }
 
 async function seedDemo() {
@@ -147,6 +194,7 @@ async function main() {
   await seedRoles();
   // never an account with a known password in production
   if (process.env.NODE_ENV !== 'production') {
+    await seedDemoAccounts();
     await seedDemo();
   }
 }

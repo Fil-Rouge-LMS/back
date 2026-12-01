@@ -2,7 +2,7 @@
 // - dates as `timestamp with time zone` (project convention);
 // - `user` relations extended with our business tables.
 // The property names (emailVerified, userId...) are the ones Better Auth expects:
-// do not rename them without also changing its configuration (src/auth/auth.ts).
+// do not rename them without also changing its configuration (auth.factory.ts).
 import { relations } from 'drizzle-orm';
 import { boolean, index, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 import { course } from './catalogue.js';
@@ -13,7 +13,11 @@ import { userRole } from './utilisateurs.js';
 // Better Auth generates the ids itself (random string): text column, not uuid.
 export const user = pgTable('user', {
   id: text('id').primaryKey(),
+  // full name required by Better Auth, rebuilt from first_name and last_name
+  // when the account is created (auth.factory.ts)
   name: text('name').notNull(),
+  firstName: text('first_name').notNull(),
+  lastName: text('last_name').notNull(),
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').default(false).notNull(),
   image: text('image'),

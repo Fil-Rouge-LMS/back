@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module.js';
+import { configureApp } from './../src/configure-app.js';
 import { HealthRepository } from './../src/health/health.repository.js';
 
 describe('HealthController (e2e)', () => {
@@ -19,19 +20,20 @@ describe('HealthController (e2e)', () => {
       }).compile();
 
       app = moduleFixture.createNestApplication();
+      configureApp(app);
       await app.init();
     });
 
-    it('GET /health returns a JSend success without authentication', () => {
+    it('GET /api/health returns a JSend success without authentication', () => {
       return request(app.getHttpServer())
-        .get('/health')
+        .get('/api/health')
         .expect(200)
         .expect({ status: 'success', data: { status: 'ok' } });
     });
 
-    it('GET /health/db returns a JSend success', () => {
+    it('GET /api/health/db returns a JSend success', () => {
       return request(app.getHttpServer())
-        .get('/health/db')
+        .get('/api/health/db')
         .expect(200)
         .expect({ status: 'success', data: { database: 'ok' } });
     });
@@ -49,19 +51,20 @@ describe('HealthController (e2e)', () => {
         .compile();
 
       app = moduleFixture.createNestApplication();
+      configureApp(app);
       app.useLogger(false);
       await app.init();
     });
 
-    it('GET /health/db returns 503 without exposing the cause', () => {
+    it('GET /api/health/db returns 503 without exposing the cause', () => {
       return request(app.getHttpServer())
-        .get('/health/db')
+        .get('/api/health/db')
         .expect(503)
         .expect({ status: 'error', message: 'Database unavailable' });
     });
 
-    it('GET /health still returns 200', () => {
-      return request(app.getHttpServer()).get('/health').expect(200);
+    it('GET /api/health still returns 200', () => {
+      return request(app.getHttpServer()).get('/api/health').expect(200);
     });
   });
 });

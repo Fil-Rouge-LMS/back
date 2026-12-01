@@ -1,9 +1,7 @@
-import { Controller, UseGuards } from '@nestjs/common';
-import { SessionGuard } from '../common/guards/session.guard.js';
+import { Controller } from '@nestjs/common';
 import { QuizService } from './quiz.service.js';
 
 @Controller('quiz')
-@UseGuards(SessionGuard)
 export class QuizController {
   constructor(private readonly quizService: QuizService) {}
 }
