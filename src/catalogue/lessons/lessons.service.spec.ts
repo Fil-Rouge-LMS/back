@@ -1,0 +1,111 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import type { Actor } from '../../common/decorators/current-actor.decorator.js';
+import type { ModulesRepository } from '../modules/modules.repository.js';
+import type { LessonsRepository } from './lessons.repository.js';
+import { LessonsService } from './lessons.service.js';
+
+const IMAGE_ID = '11111111-1111-4111-8111-111111111111';
+const moduleCourse = {
+  courseId: 'c1',
+  creatorId: 'teacher-a',
+  status: 'DRAFT',
+};
+const owner: Actor = { id: 'teacher-a', roles: ['TEACHER'] };
+const otherTeacher: Actor = { id: 'teacher-b', roles: ['TEACHER'] };
+const admin: Actor = { id: 'admin', roles: ['ADMIN'] };
+
+const input = {
+  title: 'Leçon 1',
+  content: {
+    type: 'doc',
+    content: [{ type: 'image', attrs: { imageId: IMAGE_ID } }],
+  },
+};
+
+function setup(found: unknown = moduleCourse) {
+  const lessonsRepository = {
+    insertLessonAtEnd: vi.fn().mockImplementation((values: object) => ({
+      id: 'l1',
+      position: 1,
+      ...values,
+    })),
+  };
+  const modulesRepository = {
+    findModuleCourse: vi.fn().mockResolvedValue(found),
+  };
+  const service = new LessonsService(
+    lessonsRepository as unknown as LessonsRepository,
+    modulesRepository as unknown as ModulesRepository,
+  );
+  return { service, lessonsRepository };
+}
+
+describe('LessonsService.createLesson', () => {
+  it('adds the lesson with its images to a module of the caller', async () => {
+    const { service, lessonsRepository } = setup();
+
+    const created = await service.createLesson(owner, 'm1', input);
+
+    expect(lessonsRepository.insertLessonAtEnd).toHaveBeenCalledWith(
+      {
+        moduleId: 'm1',
+        title: 'Leçon 1',
+        content: input.content,
+        estimatedMinutes: null,
+      },
+      [IMAGE_ID],
+    );
+    expect(created).toMatchObject({ id: 'l1', moduleId: 'm1' });
+  });
+
+  it('lets an admin add a lesson to any module', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await service.createLesson(admin, 'm1', input);
+
+    expect(lessonsRepository.insertLessonAtEnd).toHaveBeenCalled();
+  });
+
+  it('answers 404 when the module or its course does not exist', async () => {
+    const { service, lessonsRepository } = setup(null);
+
+    await expect(
+      service.createLesson(owner, 'm1', input),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(lessonsRepository.insertLessonAtEnd).not.toHaveBeenCalled();
+  });
+
+  it('refuses a module of another teacher', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await expect(
+      service.createLesson(otherTeacher, 'm1', input),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(lessonsRepository.insertLessonAtEnd).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when another lesson took the same position', async () => {
+    const { service, lessonsRepository } = setup();
+    lessonsRepository.insertLessonAtEnd.mockRejectedValue(
+      Object.assign(new Error('Failed query'), { cause: { code: '23505' } }),
+    );
+
+    await expect(
+      service.createLesson(owner, 'm1', input),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('lets any other database error through', async () => {
+    const { service, lessonsRepository } = setup();
+    const failure = new Error('connection lost');
+    lessonsRepository.insertLessonAtEnd.mockRejectedValue(failure);
+
+    await expect(service.createLesson(owner, 'm1', input)).rejects.toBe(
+      failure,
+    );
+  });
+});

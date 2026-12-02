@@ -1,0 +1,59 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { isUniqueViolation } from '../../common/database-errors.js';
+import type { Actor } from '../../common/decorators/current-actor.decorator.js';
+import type { Lesson } from '../../db/schema/index.js';
+import { moduleNotFound, notYourCourse } from '../catalogue-errors.js';
+import { canManageCourse } from '../course-access.js';
+import { ModulesRepository } from '../modules/modules.repository.js';
+import { collectImageIds } from './lesson-images.js';
+import type { CreateLessonInput } from './lesson.schemas.js';
+import { LessonsRepository } from './lessons.repository.js';
+
+@Injectable()
+export class LessonsService {
+  constructor(
+    private readonly lessonsRepository: LessonsRepository,
+    private readonly modulesRepository: ModulesRepository,
+  ) {}
+
+  async createLesson(
+    actor: Actor,
+    moduleId: string,
+    input: CreateLessonInput,
+  ): Promise<Lesson> {
+    await this.assertManagesModule(actor, moduleId);
+    try {
+      return await this.lessonsRepository.insertLessonAtEnd(
+        {
+          moduleId,
+          title: input.title,
+          content: input.content,
+          estimatedMinutes: input.estimatedMinutes ?? null,
+        },
+        collectImageIds(input.content),
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException({
+          status: 'fail',
+          data: {
+            message:
+              "Une autre leçon vient d'être ajoutée à ce module. Réessayez.",
+          },
+        });
+      }
+      throw error;
+    }
+  }
+
+  // A lesson is managed by the managers of the course of its module: 404
+  // when the module does not exist or its course was deleted, then 403.
+  private async assertManagesModule(
+    actor: Actor,
+    moduleId: string,
+  ): Promise<void> {
+    const found = await this.modulesRepository.findModuleCourse(moduleId);
+    if (!found) throw moduleNotFound();
+    if (!canManageCourse(actor, found)) throw notYourCourse();
+  }
+}
