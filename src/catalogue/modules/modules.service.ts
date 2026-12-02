@@ -8,12 +8,26 @@ import type { Actor } from '../../common/decorators/current-actor.decorator.js';
 import type { CourseModule } from '../../db/schema/index.js';
 import { CatalogueRepository } from '../catalogue.repository.js';
 import { canManageCourse } from '../course-access.js';
-import type { CreateModuleInput } from './module.schemas.js';
+import type { CreateModuleInput, UpdateModuleInput } from './module.schemas.js';
 import { ModulesRepository } from './modules.repository.js';
 
 // PostgreSQL error code of a UNIQUE constraint violation. Drizzle wraps the
 // driver error: the code is on the error itself or on its cause.
 const UNIQUE_VIOLATION = '23505';
+
+function moduleNotFound() {
+  return new NotFoundException({
+    status: 'fail',
+    data: { message: 'Module introuvable.' },
+  });
+}
+
+function notYourCourse() {
+  return new ForbiddenException({
+    status: 'fail',
+    data: { message: 'Vous ne pouvez gérer que vos propres cours.' },
+  });
+}
 
 function isUniqueViolation(error: unknown): boolean {
   const { code, cause } = error as { code?: string; cause?: { code?: string } };
@@ -54,6 +68,20 @@ export class ModulesService {
     }
   }
 
+  async updateModule(
+    actor: Actor,
+    moduleId: string,
+    input: UpdateModuleInput,
+  ): Promise<CourseModule> {
+    await this.assertManagesModule(actor, moduleId);
+    const updated = await this.modulesRepository.updateModule(moduleId, {
+      title: input.title,
+    });
+    // deleted between the check and the update
+    if (!updated) throw moduleNotFound();
+    return updated;
+  }
+
   // Same rule and same answers as the course routes: 404 when the course does
   // not exist or was deleted, then 403 when the caller does not manage it.
   // TODO: share with CatalogueService.loadManagedCourse once PR back#4 is
@@ -69,11 +97,17 @@ export class ModulesService {
         data: { message: 'Cours introuvable.' },
       });
     }
-    if (!canManageCourse(actor, found)) {
-      throw new ForbiddenException({
-        status: 'fail',
-        data: { message: 'Vous ne pouvez gérer que vos propres cours.' },
-      });
-    }
+    if (!canManageCourse(actor, found)) throw notYourCourse();
+  }
+
+  // A module is managed by the managers of its course. 404 when the module
+  // does not exist or its course was deleted, then 403.
+  private async assertManagesModule(
+    actor: Actor,
+    moduleId: string,
+  ): Promise<void> {
+    const found = await this.modulesRepository.findModuleCourse(moduleId);
+    if (!found) throw moduleNotFound();
+    if (!canManageCourse(actor, found)) throw notYourCourse();
   }
 }

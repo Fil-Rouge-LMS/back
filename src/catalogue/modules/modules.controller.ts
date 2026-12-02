@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post } from '@nestjs/common';
+import { Body, Controller, Param, Patch, Post } from '@nestjs/common';
 import {
   type Actor,
   CurrentActor,
@@ -9,6 +9,8 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import {
   createModuleSchema,
   type CreateModuleInput,
+  updateModuleSchema,
+  type UpdateModuleInput,
 } from './module.schemas.js';
 import { ModulesService } from './modules.service.js';
 
@@ -28,6 +30,18 @@ export class ModulesController {
     return {
       status: 'success',
       data: await this.modulesService.createModule(actor, courseId, input),
+    };
+  }
+
+  @Patch('modules/:moduleId')
+  async updateModule(
+    @CurrentActor() actor: Actor,
+    @Param('moduleId', parseUuid('moduleId')) moduleId: string,
+    @Body(new ZodValidationPipe(updateModuleSchema)) input: UpdateModuleInput,
+  ) {
+    return {
+      status: 'success',
+      data: await this.modulesService.updateModule(actor, moduleId, input),
     };
   }
 }

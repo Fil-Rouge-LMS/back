@@ -72,6 +72,16 @@ describe('Module management (e2e)', () => {
   const modulesOf = (courseId: string) =>
     `/api/catalogue/courses/${courseId}/modules`;
 
+  async function createModule(account: Account, title = 'Module 1') {
+    const { id: courseId } = await createCourse(account);
+    const { body } = await http()
+      .post(modulesOf(courseId))
+      .set('Cookie', account.cookie)
+      .send({ title })
+      .expect(201);
+    return body.data as { id: string; courseId: string; position: number };
+  }
+
   describe('POST /api/catalogue/courses/:courseId/modules', () => {
     it('adds the modules at the end, from position 1', async () => {
       const { id: courseId } = await createCourse(teacherA);
@@ -201,6 +211,119 @@ describe('Module management (e2e)', () => {
         .post(modulesOf(courseId))
         .set('Cookie', teacherA.cookie)
         .send({ title: '   ', position: 5 })
+        .expect(400);
+
+      expect(body).toEqual({
+        status: 'fail',
+        data: {
+          title: 'Saisissez un titre.',
+          body: 'Ce champ ne peut pas être modifié.',
+        },
+      });
+    });
+  });
+
+  describe('PATCH /api/catalogue/modules/:moduleId', () => {
+    it('renames the module and keeps its position', async () => {
+      const created = await createModule(teacherA);
+
+      const { body } = await http()
+        .patch(`/api/catalogue/modules/${created.id}`)
+        .set('Cookie', teacherA.cookie)
+        .send({ title: '  Nouveau titre  ' })
+        .expect(200);
+
+      expect(body).toEqual({
+        status: 'success',
+        data: {
+          id: created.id,
+          title: 'Nouveau titre',
+          position: created.position,
+          courseId: created.courseId,
+          coverImageId: null,
+        },
+      });
+    });
+
+    it('lets an admin rename the module of a teacher', async () => {
+      const created = await createModule(teacherA);
+
+      await http()
+        .patch(`/api/catalogue/modules/${created.id}`)
+        .set('Cookie', admin.cookie)
+        .send({ title: 'Nouveau titre' })
+        .expect(200);
+    });
+
+    it('answers 401 without a session', async () => {
+      await http()
+        .patch(`/api/catalogue/modules/${UNKNOWN_ID}`)
+        .send({ title: 'Nouveau titre' })
+        .expect(401);
+    });
+
+    it('answers 403 to a student', async () => {
+      const created = await createModule(teacherA);
+
+      await http()
+        .patch(`/api/catalogue/modules/${created.id}`)
+        .set('Cookie', student.cookie)
+        .send({ title: 'Nouveau titre' })
+        .expect(403);
+    });
+
+    it('answers 403 to another teacher', async () => {
+      const created = await createModule(teacherA);
+
+      await http()
+        .patch(`/api/catalogue/modules/${created.id}`)
+        .set('Cookie', teacherB.cookie)
+        .send({ title: 'Nouveau titre' })
+        .expect(403);
+    });
+
+    it('answers 404 for an unknown module', async () => {
+      const { body } = await http()
+        .patch(`/api/catalogue/modules/${UNKNOWN_ID}`)
+        .set('Cookie', teacherA.cookie)
+        .send({ title: 'Nouveau titre' })
+        .expect(404);
+
+      expect(body).toEqual({
+        status: 'fail',
+        data: { message: 'Module introuvable.' },
+      });
+    });
+
+    it('answers 404 when the course of the module was deleted', async () => {
+      const created = await createModule(teacherA);
+      await http()
+        .delete(`/api/catalogue/courses/${created.courseId}`)
+        .set('Cookie', teacherA.cookie)
+        .expect(200);
+
+      await http()
+        .patch(`/api/catalogue/modules/${created.id}`)
+        .set('Cookie', teacherA.cookie)
+        .send({ title: 'Nouveau titre' })
+        .expect(404);
+    });
+
+    it('answers 400 when the module id is not a UUID', async () => {
+      await http()
+        .patch('/api/catalogue/modules/abc')
+        .set('Cookie', teacherA.cookie)
+        .send({ title: 'Nouveau titre' })
+        .expect(400);
+    });
+
+    it('answers 400 for a missing title or a field set by the server', async () => {
+      const created = await createModule(teacherA);
+
+      const { body } = await http()
+        .patch(`/api/catalogue/modules/${created.id}`)
+        .set('Cookie', teacherA.cookie)
+        .send({ position: 3 })
         .expect(400);
 
       expect(body).toEqual({

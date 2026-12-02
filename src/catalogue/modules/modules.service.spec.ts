@@ -13,8 +13,13 @@ const owner: Actor = { id: 'teacher-a', roles: ['TEACHER'] };
 const otherTeacher: Actor = { id: 'teacher-b', roles: ['TEACHER'] };
 const admin: Actor = { id: 'admin', roles: ['ADMIN'] };
 
-function setup(found: unknown = course) {
+function setup(found: unknown = course, moduleCourse: unknown = course) {
   const modulesRepository = {
+    findModuleCourse: vi.fn().mockResolvedValue(moduleCourse),
+    updateModule: vi.fn().mockImplementation((id: string, changes: object) => ({
+      id,
+      ...changes,
+    })),
     insertModuleAtEnd: vi
       .fn()
       .mockImplementation((courseId: string, title: string) => ({
@@ -96,5 +101,55 @@ describe('ModulesService.createModule', () => {
     await expect(
       service.createModule(owner, 'c1', { title: 'Module 1' }),
     ).rejects.toBe(failure);
+  });
+});
+
+describe('ModulesService.updateModule', () => {
+  it('renames a module of a course of the caller', async () => {
+    const { service, modulesRepository } = setup();
+
+    const updated = await service.updateModule(owner, 'm1', {
+      title: 'Nouveau titre',
+    });
+
+    expect(modulesRepository.updateModule).toHaveBeenCalledWith('m1', {
+      title: 'Nouveau titre',
+    });
+    expect(updated).toMatchObject({ id: 'm1', title: 'Nouveau titre' });
+  });
+
+  it('lets an admin rename a module of any course', async () => {
+    const { service, modulesRepository } = setup();
+
+    await service.updateModule(admin, 'm1', { title: 'Nouveau titre' });
+
+    expect(modulesRepository.updateModule).toHaveBeenCalled();
+  });
+
+  it('answers 404 when the module or its course does not exist', async () => {
+    const { service, modulesRepository } = setup(course, null);
+
+    await expect(
+      service.updateModule(owner, 'm1', { title: 'Nouveau titre' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(modulesRepository.updateModule).not.toHaveBeenCalled();
+  });
+
+  it('refuses a module of another teacher', async () => {
+    const { service, modulesRepository } = setup();
+
+    await expect(
+      service.updateModule(otherTeacher, 'm1', { title: 'Nouveau titre' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(modulesRepository.updateModule).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the module is deleted before the update', async () => {
+    const { service, modulesRepository } = setup();
+    modulesRepository.updateModule.mockResolvedValue(undefined);
+
+    await expect(
+      service.updateModule(owner, 'm1', { title: 'Nouveau titre' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
