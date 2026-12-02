@@ -1,11 +1,11 @@
 // Runs the image cleanup once, by hand: npm run media:cleanup
 // Runs from the compiled code (dist/): NestJS injection needs the decorator
 // metadata that tsc emits and tsx does not. In the Docker image:
-// node dist/media/run-image-cleanup.js
+// node dist/media/cleanup/run-image-cleanup.js
 // Optional: --min-age-minutes=N lowers the 24 h threshold, to try the cleanup
 // on files just uploaded (development bucket only).
 import { NestFactory } from '@nestjs/core';
-import { AppModule } from '../app.module.js';
+import { AppModule } from '../../app.module.js';
 import {
   CLEANUP_MIN_AGE_MS,
   ImageCleanupService,

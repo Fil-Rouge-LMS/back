@@ -1,8 +1,8 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
-import { ImageCleanupScheduler } from './image-cleanup.scheduler.js';
-import { ImageCleanupService } from './image-cleanup.service.js';
+import { ImageCleanupScheduler } from './cleanup/image-cleanup.scheduler.js';
+import { ImageCleanupService } from './cleanup/image-cleanup.service.js';
 import { ImageDisplayController } from './image-display.controller.js';
 import { MediaController } from './media.controller.js';
 import { MediaRepository } from './media.repository.js';

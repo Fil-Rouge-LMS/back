@@ -9,7 +9,7 @@ import {
   CLEANUP_MIN_AGE_MS,
   ImageCleanupService,
 } from './image-cleanup.service.js';
-import type { MediaRepository } from './media.repository.js';
+import type { MediaRepository } from '../media.repository.js';
 
 const config = new ConfigService({ S3_BUCKET: 'test-bucket' });
 const old = new Date(Date.now() - CLEANUP_MIN_AGE_MS - 60_000);

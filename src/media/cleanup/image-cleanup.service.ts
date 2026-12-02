@@ -5,8 +5,8 @@ import {
 } from '@aws-sdk/client-s3';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { MediaRepository } from './media.repository.js';
-import { S3_CLIENT } from './s3.provider.js';
+import { MediaRepository } from '../media.repository.js';
+import { S3_CLIENT } from '../s3.provider.js';
 
 // See .doc/decision-nettoyage-images-r2.md. The browser uploads the file
 // before the API records its row, so a recent file without a row is not
