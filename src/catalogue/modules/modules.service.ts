@@ -9,7 +9,7 @@ import type { CourseModule } from '../../db/schema/index.js';
 import { CatalogueRepository } from '../catalogue.repository.js';
 import { canManageCourse } from '../course-access.js';
 import type { CreateModuleInput, UpdateModuleInput } from './module.schemas.js';
-import { ModulesRepository } from './modules.repository.js';
+import { type ModuleCourse, ModulesRepository } from './modules.repository.js';
 
 // PostgreSQL error code of a UNIQUE constraint violation. Drizzle wraps the
 // driver error: the code is on the error itself or on its cause.
@@ -82,6 +82,23 @@ export class ModulesService {
     return updated;
   }
 
+  // Positions are not renumbered: a gap is left (1, 3), the order stays right
+  // and the reorder route renumbers everything.
+  async deleteModule(actor: Actor, moduleId: string): Promise<void> {
+    const { courseId } = await this.assertManagesModule(actor, moduleId);
+    const result = await this.modulesRepository.deleteModule(
+      moduleId,
+      courseId,
+    );
+    if (result === 'not-found') throw moduleNotFound();
+    if (result === 'last-module') {
+      throw new ConflictException({
+        status: 'fail',
+        data: { message: 'Un cours publié doit garder au moins un module.' },
+      });
+    }
+  }
+
   // Same rule and same answers as the course routes: 404 when the course does
   // not exist or was deleted, then 403 when the caller does not manage it.
   // TODO: share with CatalogueService.loadManagedCourse once PR back#4 is
@@ -105,9 +122,10 @@ export class ModulesService {
   private async assertManagesModule(
     actor: Actor,
     moduleId: string,
-  ): Promise<void> {
+  ): Promise<ModuleCourse> {
     const found = await this.modulesRepository.findModuleCourse(moduleId);
     if (!found) throw moduleNotFound();
     if (!canManageCourse(actor, found)) throw notYourCourse();
+    return found;
   }
 }

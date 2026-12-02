@@ -8,7 +8,7 @@ import type { CatalogueRepository } from '../catalogue.repository.js';
 import type { ModulesRepository } from './modules.repository.js';
 import { ModulesService } from './modules.service.js';
 
-const course = { id: 'c1', creatorId: 'teacher-a' };
+const course = { id: 'c1', courseId: 'c1', creatorId: 'teacher-a' };
 const owner: Actor = { id: 'teacher-a', roles: ['TEACHER'] };
 const otherTeacher: Actor = { id: 'teacher-b', roles: ['TEACHER'] };
 const admin: Actor = { id: 'admin', roles: ['ADMIN'] };
@@ -16,6 +16,7 @@ const admin: Actor = { id: 'admin', roles: ['ADMIN'] };
 function setup(found: unknown = course, moduleCourse: unknown = course) {
   const modulesRepository = {
     findModuleCourse: vi.fn().mockResolvedValue(moduleCourse),
+    deleteModule: vi.fn().mockResolvedValue('deleted'),
     updateModule: vi.fn().mockImplementation((id: string, changes: object) => ({
       id,
       ...changes,
@@ -151,5 +152,59 @@ describe('ModulesService.updateModule', () => {
     await expect(
       service.updateModule(owner, 'm1', { title: 'Nouveau titre' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('ModulesService.deleteModule', () => {
+  it('deletes a module of a course of the caller', async () => {
+    const { service, modulesRepository } = setup();
+
+    await service.deleteModule(owner, 'm1');
+
+    expect(modulesRepository.deleteModule).toHaveBeenCalledWith('m1', 'c1');
+  });
+
+  it('lets an admin delete a module of any course', async () => {
+    const { service, modulesRepository } = setup();
+
+    await service.deleteModule(admin, 'm1');
+
+    expect(modulesRepository.deleteModule).toHaveBeenCalled();
+  });
+
+  it('answers 404 when the module or its course does not exist', async () => {
+    const { service, modulesRepository } = setup(course, null);
+
+    await expect(service.deleteModule(owner, 'm1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(modulesRepository.deleteModule).not.toHaveBeenCalled();
+  });
+
+  it('refuses a module of another teacher', async () => {
+    const { service, modulesRepository } = setup();
+
+    await expect(
+      service.deleteModule(otherTeacher, 'm1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(modulesRepository.deleteModule).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the module is deleted in the meantime', async () => {
+    const { service, modulesRepository } = setup();
+    modulesRepository.deleteModule.mockResolvedValue('not-found');
+
+    await expect(service.deleteModule(owner, 'm1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('answers 409 for the last module of a published course', async () => {
+    const { service, modulesRepository } = setup();
+    modulesRepository.deleteModule.mockResolvedValue('last-module');
+
+    await expect(service.deleteModule(owner, 'm1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 });

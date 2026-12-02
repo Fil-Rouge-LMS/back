@@ -1,6 +1,6 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { inArray, like } from 'drizzle-orm';
+import { eq, inArray, like } from 'drizzle-orm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AppModule } from './../src/app.module.js';
@@ -333,6 +333,117 @@ describe('Module management (e2e)', () => {
           body: 'Ce champ ne peut pas être modifié.',
         },
       });
+    });
+  });
+
+  describe('DELETE /api/catalogue/modules/:moduleId', () => {
+    const deleteModule = (moduleId: string, account?: Account) => {
+      const call = http().delete(`/api/catalogue/modules/${moduleId}`);
+      return account ? call.set('Cookie', account.cookie) : call;
+    };
+
+    async function addModules(account: Account, courseId: string, n: number) {
+      const ids: string[] = [];
+      for (let i = 1; i <= n; i++) {
+        const { body } = await http()
+          .post(modulesOf(courseId))
+          .set('Cookie', account.cookie)
+          .send({ title: `Module ${i}` })
+          .expect(201);
+        ids.push(body.data.id);
+      }
+      return ids;
+    }
+
+    const publish = (courseId: string) =>
+      db
+        .update(course)
+        .set({ status: 'PUBLISHED' })
+        .where(eq(course.id, courseId));
+
+    it('deletes the module and leaves a gap in the positions', async () => {
+      const { id: courseId } = await createCourse(teacherA);
+      const [, second] = await addModules(teacherA, courseId, 3);
+
+      const { body } = await deleteModule(second, teacherA).expect(200);
+      expect(body).toEqual({ status: 'success', data: null });
+
+      const { body: program } = await http()
+        .get(`/api/catalogue/courses/${courseId}`)
+        .set('Cookie', teacherA.cookie)
+        .expect(200);
+      const positions = (program.data.modules as { position: number }[]).map(
+        (m) => m.position,
+      );
+      expect(positions).toEqual([1, 3]);
+
+      const { body: added } = await http()
+        .post(modulesOf(courseId))
+        .set('Cookie', teacherA.cookie)
+        .send({ title: 'Module 4' })
+        .expect(201);
+      expect(added.data.position).toBe(4);
+    });
+
+    it('lets an admin delete the module of a teacher', async () => {
+      const created = await createModule(teacherA);
+
+      await deleteModule(created.id, admin).expect(200);
+    });
+
+    it('deletes a module of a published course that keeps another one', async () => {
+      const { id: courseId } = await createCourse(teacherA);
+      const [first] = await addModules(teacherA, courseId, 2);
+      await publish(courseId);
+
+      await deleteModule(first, teacherA).expect(200);
+    });
+
+    it('answers 409 for the last module of a published course', async () => {
+      const { id: courseId } = await createCourse(teacherA);
+      const [only] = await addModules(teacherA, courseId, 1);
+      await publish(courseId);
+
+      const { body } = await deleteModule(only, teacherA).expect(409);
+
+      expect(body).toEqual({
+        status: 'fail',
+        data: { message: 'Un cours publié doit garder au moins un module.' },
+      });
+    });
+
+    it('deletes the last module of a draft', async () => {
+      const created = await createModule(teacherA);
+
+      await deleteModule(created.id, teacherA).expect(200);
+    });
+
+    it('answers 401 without a session', async () => {
+      await deleteModule(UNKNOWN_ID).expect(401);
+    });
+
+    it('answers 403 to a student', async () => {
+      const created = await createModule(teacherA);
+
+      await deleteModule(created.id, student).expect(403);
+    });
+
+    it('answers 403 to another teacher', async () => {
+      const created = await createModule(teacherA);
+
+      await deleteModule(created.id, teacherB).expect(403);
+    });
+
+    it('answers 404 for an unknown or already deleted module', async () => {
+      const created = await createModule(teacherA);
+      await deleteModule(created.id, teacherA).expect(200);
+
+      await deleteModule(created.id, teacherA).expect(404);
+      await deleteModule(UNKNOWN_ID, teacherA).expect(404);
+    });
+
+    it('answers 400 when the module id is not a UUID', async () => {
+      await deleteModule('abc', teacherA).expect(400);
     });
   });
 });
