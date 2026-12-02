@@ -1,12 +1,13 @@
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import type { Actor } from '../../common/decorators/current-actor.decorator.js';
 import type { CourseModule } from '../../db/schema/index.js';
 import { CatalogueRepository } from '../catalogue.repository.js';
+import { isUniqueViolation } from '../../common/database-errors.js';
+import { moduleNotFound, notYourCourse } from '../catalogue-errors.js';
 import { canManageCourse } from '../course-access.js';
 import type {
   CreateModuleInput,
@@ -14,29 +15,6 @@ import type {
   UpdateModuleInput,
 } from './module.schemas.js';
 import { type ModuleCourse, ModulesRepository } from './modules.repository.js';
-
-// PostgreSQL error code of a UNIQUE constraint violation. Drizzle wraps the
-// driver error: the code is on the error itself or on its cause.
-const UNIQUE_VIOLATION = '23505';
-
-function moduleNotFound() {
-  return new NotFoundException({
-    status: 'fail',
-    data: { message: 'Module introuvable.' },
-  });
-}
-
-function notYourCourse() {
-  return new ForbiddenException({
-    status: 'fail',
-    data: { message: 'Vous ne pouvez gérer que vos propres cours.' },
-  });
-}
-
-function isUniqueViolation(error: unknown): boolean {
-  const { code, cause } = error as { code?: string; cause?: { code?: string } };
-  return code === UNIQUE_VIOLATION || cause?.code === UNIQUE_VIOLATION;
-}
 
 @Injectable()
 export class ModulesService {
