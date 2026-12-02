@@ -28,6 +28,15 @@ const input = {
 
 function setup(found: unknown = moduleCourse) {
   const lessonsRepository = {
+    findLessonWithCourse: vi.fn().mockResolvedValue(
+      found && {
+        id: 'l1',
+        title: 'Leçon 1',
+        moduleId: 'm1',
+        courseId: 'c1',
+        creatorId: 'teacher-a',
+      },
+    ),
     insertLessonAtEnd: vi.fn().mockImplementation((values: object) => ({
       id: 'l1',
       position: 1,
@@ -106,6 +115,43 @@ describe('LessonsService.createLesson', () => {
 
     await expect(service.createLesson(owner, 'm1', input)).rejects.toBe(
       failure,
+    );
+  });
+});
+
+describe('LessonsService.getLesson', () => {
+  it('returns the lesson with its course, without the creator', async () => {
+    const { service } = setup();
+
+    const lesson = await service.getLesson(owner, 'l1');
+
+    expect(lesson).toEqual({
+      id: 'l1',
+      title: 'Leçon 1',
+      moduleId: 'm1',
+      courseId: 'c1',
+    });
+  });
+
+  it('lets an admin read a lesson of any course', async () => {
+    const { service } = setup();
+
+    await expect(service.getLesson(admin, 'l1')).resolves.toBeDefined();
+  });
+
+  it('answers 404 when the lesson or its course does not exist', async () => {
+    const { service } = setup(null);
+
+    await expect(service.getLesson(owner, 'l1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('refuses a lesson of another teacher', async () => {
+    const { service } = setup();
+
+    await expect(service.getLesson(otherTeacher, 'l1')).rejects.toBeInstanceOf(
+      ForbiddenException,
     );
   });
 });

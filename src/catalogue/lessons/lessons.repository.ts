@@ -13,9 +13,35 @@ import {
 
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
+// A lesson with the course it belongs to: courseId for the front, creatorId
+// to check who may manage it.
+export type LessonWithCourse = Lesson & { courseId: string; creatorId: string };
+
 @Injectable()
 export class LessonsRepository {
   constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+
+  // undefined when the lesson does not exist or its course was deleted.
+  async findLessonWithCourse(
+    lessonId: string,
+  ): Promise<LessonWithCourse | undefined> {
+    const [found] = await this.db
+      .select({
+        id: lesson.id,
+        title: lesson.title,
+        content: lesson.content,
+        estimatedMinutes: lesson.estimatedMinutes,
+        position: lesson.position,
+        moduleId: lesson.moduleId,
+        courseId: course.id,
+        creatorId: course.creatorId,
+      })
+      .from(lesson)
+      .innerJoin(courseModule, eq(lesson.moduleId, courseModule.id))
+      .innerJoin(course, eq(courseModule.courseId, course.id))
+      .where(and(eq(lesson.id, lessonId), isNull(course.deletedAt)));
+    return found;
+  }
 
   // The new lesson goes last in its module (same rule as the modules: a
   // concurrent insert can get the same position, and UNIQUE refuses it).

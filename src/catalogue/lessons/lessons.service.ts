@@ -2,12 +2,19 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { isUniqueViolation } from '../../common/database-errors.js';
 import type { Actor } from '../../common/decorators/current-actor.decorator.js';
 import type { Lesson } from '../../db/schema/index.js';
-import { moduleNotFound, notYourCourse } from '../catalogue-errors.js';
+import {
+  lessonNotFound,
+  moduleNotFound,
+  notYourCourse,
+} from '../catalogue-errors.js';
 import { canManageCourse } from '../course-access.js';
 import { ModulesRepository } from '../modules/modules.repository.js';
 import { collectImageIds } from './lesson-images.js';
 import type { CreateLessonInput } from './lesson.schemas.js';
 import { LessonsRepository } from './lessons.repository.js';
+
+// A lesson as the API returns it: with its courseId, without the creator.
+export type LessonView = Lesson & { courseId: string };
 
 @Injectable()
 export class LessonsService {
@@ -15,6 +22,16 @@ export class LessonsService {
     private readonly lessonsRepository: LessonsRepository,
     private readonly modulesRepository: ModulesRepository,
   ) {}
+
+  // Preview or edition by a manager. Students read lessons through the
+  // progression module, which checks their enrollment.
+  async getLesson(actor: Actor, lessonId: string): Promise<LessonView> {
+    const found = await this.lessonsRepository.findLessonWithCourse(lessonId);
+    if (!found) throw lessonNotFound();
+    if (!canManageCourse(actor, found)) throw notYourCourse();
+    const { creatorId: _creatorId, ...lesson } = found;
+    return lesson;
+  }
 
   async createLesson(
     actor: Actor,

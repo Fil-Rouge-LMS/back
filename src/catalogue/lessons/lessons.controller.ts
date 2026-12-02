@@ -1,4 +1,4 @@
-import { Body, Controller, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import {
   type Actor,
   CurrentActor,
@@ -18,6 +18,17 @@ import { LessonsService } from './lessons.service.js';
 @RequireRoles('ADMIN', 'TEACHER')
 export class LessonsController {
   constructor(private readonly lessonsService: LessonsService) {}
+
+  @Get('lessons/:lessonId')
+  async getLesson(
+    @CurrentActor() actor: Actor,
+    @Param('lessonId', parseUuid('lessonId')) lessonId: string,
+  ) {
+    return {
+      status: 'success',
+      data: await this.lessonsService.getLesson(actor, lessonId),
+    };
+  }
 
   @Post('modules/:moduleId/lessons')
   async createLesson(

@@ -285,4 +285,76 @@ describe('Lesson management (e2e)', () => {
       }
     });
   });
+
+  describe('GET /api/catalogue/lessons/:lessonId', () => {
+    const getLesson = (lessonId: string, account?: Account) => {
+      const call = http().get(`/api/catalogue/lessons/${lessonId}`);
+      return account ? call.set('Cookie', account.cookie) : call;
+    };
+
+    async function createLessonIn(account: Account) {
+      const { courseId, moduleId } = await createModule(account);
+      const { body } = await createLesson(
+        moduleId,
+        { title: 'La souris', estimatedMinutes: 5 },
+        account,
+      ).expect(201);
+      return { courseId, moduleId, lessonId: body.data.id as string };
+    }
+
+    it('returns the lesson with its course to its manager', async () => {
+      const { courseId, moduleId, lessonId } = await createLessonIn(teacherA);
+
+      const { body } = await getLesson(lessonId, teacherA).expect(200);
+
+      expect(body).toEqual({
+        status: 'success',
+        data: {
+          id: lessonId,
+          title: 'La souris',
+          content: { type: 'doc', content: [] },
+          estimatedMinutes: 5,
+          position: 1,
+          moduleId,
+          courseId,
+        },
+      });
+    });
+
+    it('lets an admin read the lesson of a teacher', async () => {
+      const { lessonId } = await createLessonIn(teacherA);
+
+      await getLesson(lessonId, admin).expect(200);
+    });
+
+    it('answers 401 without a session', async () => {
+      await getLesson(UNKNOWN_ID).expect(401);
+    });
+
+    it('answers 403 to a student and to another teacher', async () => {
+      const { lessonId } = await createLessonIn(teacherA);
+
+      await getLesson(lessonId, student).expect(403);
+      await getLesson(lessonId, teacherB).expect(403);
+    });
+
+    it('answers 404 for an unknown lesson or a deleted course', async () => {
+      const { body } = await getLesson(UNKNOWN_ID, teacherA).expect(404);
+      expect(body).toEqual({
+        status: 'fail',
+        data: { message: 'Leçon introuvable.' },
+      });
+
+      const { courseId, lessonId } = await createLessonIn(teacherA);
+      await http()
+        .delete(`/api/catalogue/courses/${courseId}`)
+        .set('Cookie', teacherA.cookie)
+        .expect(200);
+      await getLesson(lessonId, teacherA).expect(404);
+    });
+
+    it('answers 400 when the lesson id is not a UUID', async () => {
+      await getLesson('abc', teacherA).expect(400);
+    });
+  });
 });
