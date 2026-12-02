@@ -357,4 +357,153 @@ describe('Lesson management (e2e)', () => {
       await getLesson('abc', teacherA).expect(400);
     });
   });
+
+  describe('PATCH /api/catalogue/lessons/:lessonId', () => {
+    const patchLesson = (lessonId: string, body: object, account?: Account) => {
+      const call = http()
+        .patch(`/api/catalogue/lessons/${lessonId}`)
+        .send(body);
+      return account ? call.set('Cookie', account.cookie) : call;
+    };
+    const withImages = (...ids: string[]) => ({
+      type: 'doc',
+      content: ids.map((imageId) => ({ type: 'image', attrs: { imageId } })),
+    });
+
+    async function lessonOf(account: Account, body: object = {}) {
+      const { courseId, moduleId } = await createModule(account);
+      const { body: created } = await createLesson(
+        moduleId,
+        { title: 'La souris', estimatedMinutes: 5, ...body },
+        account,
+      ).expect(201);
+      return { courseId, lessonId: created.data.id as string };
+    }
+
+    it('changes only the fields sent', async () => {
+      const { courseId, lessonId } = await lessonOf(teacherA);
+
+      const { body } = await patchLesson(
+        lessonId,
+        { title: '  Le clic  ' },
+        teacherA,
+      ).expect(200);
+
+      expect(body.data).toMatchObject({
+        id: lessonId,
+        title: 'Le clic',
+        estimatedMinutes: 5,
+        position: 1,
+        courseId,
+      });
+    });
+
+    it('clears the duration with null', async () => {
+      const { lessonId } = await lessonOf(teacherA);
+
+      const { body } = await patchLesson(
+        lessonId,
+        { estimatedMinutes: null },
+        teacherA,
+      ).expect(200);
+
+      expect(body.data.estimatedMinutes).toBeNull();
+    });
+
+    it('syncs the images with the new content', async () => {
+      const kept = await insertImage();
+      const removed = await insertImage();
+      const added = await insertImage();
+      const { lessonId } = await lessonOf(teacherA, {
+        content: withImages(kept, removed),
+      });
+
+      await patchLesson(
+        lessonId,
+        { content: withImages(kept, added) },
+        teacherA,
+      ).expect(200);
+
+      const rows = await db
+        .select({ id: image.id, lessonId: image.lessonId })
+        .from(image)
+        .where(inArray(image.id, [kept, removed, added]));
+      const lessonOfImage = Object.fromEntries(
+        rows.map((r) => [r.id, r.lessonId]),
+      );
+      expect(lessonOfImage).toEqual({
+        [kept]: lessonId,
+        [removed]: null,
+        [added]: lessonId,
+      });
+    });
+
+    it('detaches every image when the content has none left', async () => {
+      const imageId = await insertImage();
+      const { lessonId } = await lessonOf(teacherA, {
+        content: withImages(imageId),
+      });
+
+      await patchLesson(
+        lessonId,
+        { content: { type: 'doc', content: [] } },
+        teacherA,
+      ).expect(200);
+
+      const [row] = await db
+        .select({ lessonId: image.lessonId })
+        .from(image)
+        .where(eq(image.id, imageId));
+      expect(row.lessonId).toBeNull();
+    });
+
+    it('keeps the images when only the title changes', async () => {
+      const imageId = await insertImage();
+      const { lessonId } = await lessonOf(teacherA, {
+        content: withImages(imageId),
+      });
+
+      await patchLesson(lessonId, { title: 'Autre' }, teacherA).expect(200);
+
+      const [row] = await db
+        .select({ lessonId: image.lessonId })
+        .from(image)
+        .where(eq(image.id, imageId));
+      expect(row.lessonId).toBe(lessonId);
+    });
+
+    it('lets an admin change the lesson of a teacher', async () => {
+      const { lessonId } = await lessonOf(teacherA);
+
+      await patchLesson(lessonId, { title: 'Autre' }, admin).expect(200);
+    });
+
+    it('answers 401, 403, 404 and 400 like the other routes', async () => {
+      const { lessonId } = await lessonOf(teacherA);
+
+      await patchLesson(lessonId, { title: 'Autre' }).expect(401);
+      await patchLesson(lessonId, { title: 'Autre' }, student).expect(403);
+      await patchLesson(lessonId, { title: 'Autre' }, teacherB).expect(403);
+      await patchLesson(UNKNOWN_ID, { title: 'Autre' }, teacherA).expect(404);
+      await patchLesson('abc', { title: 'Autre' }, teacherA).expect(400);
+    });
+
+    it('answers 400 for an empty body or invalid fields', async () => {
+      const { lessonId } = await lessonOf(teacherA);
+
+      const empty = await patchLesson(lessonId, {}, teacherA).expect(400);
+      expect(empty.body.data).toEqual({ body: 'Modifiez au moins un champ.' });
+
+      const invalid = await patchLesson(
+        lessonId,
+        { title: '', content: { type: 'paragraph' }, position: 2 },
+        teacherA,
+      ).expect(400);
+      expect(invalid.body.data).toEqual({
+        title: 'Saisissez un titre.',
+        'content.type': 'Le contenu de la leçon est invalide.',
+        body: 'Ce champ ne peut pas être modifié.',
+      });
+    });
+  });
 });

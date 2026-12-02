@@ -1,5 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  notExists,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import type { Database } from '../../db/db.module.js';
 import { DRIZZLE } from '../../db/db.module.js';
 import {
@@ -64,6 +72,48 @@ export class LessonsRepository {
       return created;
     });
   }
+
+  // imageIds is given when the content changes: the images of the lesson
+  // are then synced with it, in the same transaction as the update.
+  // undefined when the lesson was deleted in the meantime.
+  updateLesson(
+    lessonId: string,
+    changes: Partial<Pick<NewLesson, 'title' | 'content' | 'estimatedMinutes'>>,
+    imageIds?: string[],
+  ): Promise<Lesson | undefined> {
+    return this.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(lesson)
+        .set(changes)
+        .where(eq(lesson.id, lessonId))
+        .returning();
+      if (updated && imageIds) {
+        await detachRemovedImages(tx, lessonId, imageIds);
+        await attachImages(tx, lessonId, imageIds);
+      }
+      return updated;
+    });
+  }
+}
+
+// The images taken out of the content lose their lessonId: the hourly
+// cleanup then deletes them like any unused image.
+async function detachRemovedImages(
+  tx: Transaction,
+  lessonId: string,
+  keptImageIds: string[],
+): Promise<void> {
+  await tx
+    .update(image)
+    .set({ lessonId: null })
+    .where(
+      and(
+        eq(image.lessonId, lessonId),
+        keptImageIds.length > 0
+          ? notInArray(image.id, keptImageIds)
+          : undefined,
+      ),
+    );
 }
 
 // The images of a lesson are uploaded before the lesson exists, so they are

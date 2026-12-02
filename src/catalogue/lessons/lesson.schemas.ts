@@ -27,32 +27,49 @@ const tiptapDocument = z.looseObject(
 // Shown as "à rédiger" until the teacher writes it.
 const emptyDocument = (): JSONContent => ({ type: 'doc', content: [] });
 
+const lessonTitle = z
+  .string({ error: 'Saisissez un titre.' })
+  .trim()
+  .min(1, { error: 'Saisissez un titre.' })
+  .max(TITLE_MAX_LENGTH, {
+    error: `Le titre ne doit pas dépasser ${TITLE_MAX_LENGTH} caractères.`,
+  });
+
+const lessonContent = tiptapDocument.transform((doc) => doc as JSONContent);
+
+// optional: the mockup has no duration field yet; null clears it
+const estimatedMinutes = z
+  .int({ error: 'La durée doit être un nombre entier de minutes.' })
+  .min(1, { error: 'La durée doit être d’au moins 1 minute.' })
+  .max(MAX_ESTIMATED_MINUTES, {
+    error: `La durée ne doit pas dépasser ${MAX_ESTIMATED_MINUTES} minutes.`,
+  })
+  .nullable()
+  .optional();
+
 // courseId, moduleId (from the URL) and the position (the new lesson goes
 // last) are set by the server.
 export const createLessonSchema = z.strictObject(
   {
-    title: z
-      .string({ error: 'Saisissez un titre.' })
-      .trim()
-      .min(1, { error: 'Saisissez un titre.' })
-      .max(TITLE_MAX_LENGTH, {
-        error: `Le titre ne doit pas dépasser ${TITLE_MAX_LENGTH} caractères.`,
-      }),
+    title: lessonTitle,
     // optional: the course wizard may create a lesson before writing it
-    content: tiptapDocument
-      .transform((doc) => doc as JSONContent)
-      .default(emptyDocument),
-    // optional: the mockup has no duration field yet
-    estimatedMinutes: z
-      .int({ error: 'La durée doit être un nombre entier de minutes.' })
-      .min(1, { error: 'La durée doit être d’au moins 1 minute.' })
-      .max(MAX_ESTIMATED_MINUTES, {
-        error: `La durée ne doit pas dépasser ${MAX_ESTIMATED_MINUTES} minutes.`,
-      })
-      .nullable()
-      .optional(),
+    content: lessonContent.default(emptyDocument),
+    estimatedMinutes,
   },
   UNKNOWN_FIELD,
 );
 
+// Every field is optional, but at least one must be sent. The position has
+// its own route.
+export const updateLessonSchema = z
+  .strictObject(
+    { title: lessonTitle, content: lessonContent, estimatedMinutes },
+    UNKNOWN_FIELD,
+  )
+  .partial()
+  .refine((input) => Object.keys(input).length > 0, {
+    error: 'Modifiez au moins un champ.',
+  });
+
 export type CreateLessonInput = z.output<typeof createLessonSchema>;
+export type UpdateLessonInput = z.output<typeof updateLessonSchema>;

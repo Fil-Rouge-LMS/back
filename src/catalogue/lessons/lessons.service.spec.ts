@@ -28,6 +28,11 @@ const input = {
 
 function setup(found: unknown = moduleCourse) {
   const lessonsRepository = {
+    updateLesson: vi.fn().mockImplementation((id: string, changes: object) => ({
+      id,
+      moduleId: 'm1',
+      ...changes,
+    })),
     findLessonWithCourse: vi.fn().mockResolvedValue(
       found && {
         id: 'l1',
@@ -153,5 +158,61 @@ describe('LessonsService.getLesson', () => {
     await expect(service.getLesson(otherTeacher, 'l1')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+describe('LessonsService.updateLesson', () => {
+  it('syncs the images when the content changes', async () => {
+    const { service, lessonsRepository } = setup();
+
+    const updated = await service.updateLesson(owner, 'l1', {
+      content: input.content,
+    });
+
+    expect(lessonsRepository.updateLesson).toHaveBeenCalledWith(
+      'l1',
+      { title: undefined, content: input.content, estimatedMinutes: undefined },
+      [IMAGE_ID],
+    );
+    expect(updated).toMatchObject({ id: 'l1', courseId: 'c1' });
+  });
+
+  it('leaves the images alone when the content is not sent', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await service.updateLesson(owner, 'l1', { title: 'Nouveau' });
+
+    expect(lessonsRepository.updateLesson).toHaveBeenCalledWith(
+      'l1',
+      expect.objectContaining({ title: 'Nouveau' }),
+      undefined,
+    );
+  });
+
+  it('answers 404 when the lesson does not exist', async () => {
+    const { service, lessonsRepository } = setup(null);
+
+    await expect(
+      service.updateLesson(owner, 'l1', { title: 'Nouveau' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(lessonsRepository.updateLesson).not.toHaveBeenCalled();
+  });
+
+  it('refuses a lesson of another teacher', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await expect(
+      service.updateLesson(otherTeacher, 'l1', { title: 'Nouveau' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(lessonsRepository.updateLesson).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the lesson is deleted before the update', async () => {
+    const { service, lessonsRepository } = setup();
+    lessonsRepository.updateLesson.mockResolvedValue(undefined);
+
+    await expect(
+      service.updateLesson(owner, 'l1', { title: 'Nouveau' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

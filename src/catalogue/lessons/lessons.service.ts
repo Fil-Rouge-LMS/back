@@ -10,7 +10,7 @@ import {
 import { canManageCourse } from '../course-access.js';
 import { ModulesRepository } from '../modules/modules.repository.js';
 import { collectImageIds } from './lesson-images.js';
-import type { CreateLessonInput } from './lesson.schemas.js';
+import type { CreateLessonInput, UpdateLessonInput } from './lesson.schemas.js';
 import { LessonsRepository } from './lessons.repository.js';
 
 // A lesson as the API returns it: with its courseId, without the creator.
@@ -31,6 +31,26 @@ export class LessonsService {
     if (!canManageCourse(actor, found)) throw notYourCourse();
     const { creatorId: _creatorId, ...lesson } = found;
     return lesson;
+  }
+
+  async updateLesson(
+    actor: Actor,
+    lessonId: string,
+    input: UpdateLessonInput,
+  ): Promise<LessonView> {
+    const { courseId } = await this.getLesson(actor, lessonId);
+    const updated = await this.lessonsRepository.updateLesson(
+      lessonId,
+      {
+        title: input.title,
+        content: input.content,
+        estimatedMinutes: input.estimatedMinutes,
+      },
+      input.content ? collectImageIds(input.content) : undefined,
+    );
+    // deleted between the check and the update
+    if (!updated) throw lessonNotFound();
+    return { ...updated, courseId };
   }
 
   async createLesson(
