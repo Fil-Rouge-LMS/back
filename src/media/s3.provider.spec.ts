@@ -26,6 +26,10 @@ describe('createS3Client', () => {
   });
 
   it('refuses to start without credentials', () => {
-    expect(() => createS3Client(new ConfigService({}))).toThrow();
+    const empty = new ConfigService({});
+    // ConfigService also reads process.env, where the CI defines S3_*
+    // variables for the e2e tests: ignore it to really have no credentials.
+    empty.skipProcessEnv = true;
+    expect(() => createS3Client(empty)).toThrow();
   });
 });
