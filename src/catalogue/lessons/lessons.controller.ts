@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import {
   type Actor,
@@ -18,6 +19,8 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import {
   createLessonSchema,
   type CreateLessonInput,
+  reorderLessonsSchema,
+  type ReorderLessonsInput,
   updateLessonSchema,
   type UpdateLessonInput,
 } from './lesson.schemas.js';
@@ -73,5 +76,18 @@ export class LessonsController {
   ) {
     await this.lessonsService.deleteLesson(actor, lessonId);
     return { status: 'success', data: null };
+  }
+
+  @Put('modules/:moduleId/lessons/order')
+  async reorderLessons(
+    @CurrentActor() actor: Actor,
+    @Param('moduleId', parseUuid('moduleId')) moduleId: string,
+    @Body(new ZodValidationPipe(reorderLessonsSchema))
+    input: ReorderLessonsInput,
+  ) {
+    return {
+      status: 'success',
+      data: await this.lessonsService.reorderLessons(actor, moduleId, input),
+    };
   }
 }

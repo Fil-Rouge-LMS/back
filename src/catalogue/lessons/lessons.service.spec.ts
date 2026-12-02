@@ -28,6 +28,11 @@ const input = {
 
 function setup(found: unknown = moduleCourse) {
   const lessonsRepository = {
+    reorderLessons: vi
+      .fn()
+      .mockImplementation((_c: string, _m: string, ids: string[]) =>
+        ids.map((id, index) => ({ id, position: index + 1 })),
+      ),
     deleteLesson: vi.fn().mockResolvedValue('deleted'),
     updateLesson: vi.fn().mockImplementation((id: string, changes: object) => ({
       id,
@@ -265,5 +270,51 @@ describe('LessonsService.deleteLesson', () => {
     await expect(service.deleteLesson(owner, 'l1')).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+});
+
+describe('LessonsService.reorderLessons', () => {
+  const order = { lessonIds: ['l2', 'l1'] };
+
+  it('reorders the lessons of a module of the caller', async () => {
+    const { service, lessonsRepository } = setup();
+
+    const lessons = await service.reorderLessons(owner, 'm1', order);
+
+    expect(lessonsRepository.reorderLessons).toHaveBeenCalledWith('c1', 'm1', [
+      'l2',
+      'l1',
+    ]);
+    expect(lessons).toEqual([
+      { id: 'l2', position: 1 },
+      { id: 'l1', position: 2 },
+    ]);
+  });
+
+  it('answers 404 when the module does not exist', async () => {
+    const { service, lessonsRepository } = setup(null);
+
+    await expect(
+      service.reorderLessons(owner, 'm1', order),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(lessonsRepository.reorderLessons).not.toHaveBeenCalled();
+  });
+
+  it('refuses a module of another teacher', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await expect(
+      service.reorderLessons(otherTeacher, 'm1', order),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(lessonsRepository.reorderLessons).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the list is not the lessons of the module', async () => {
+    const { service, lessonsRepository } = setup();
+    lessonsRepository.reorderLessons.mockResolvedValue('list-changed');
+
+    await expect(
+      service.reorderLessons(owner, 'm1', order),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

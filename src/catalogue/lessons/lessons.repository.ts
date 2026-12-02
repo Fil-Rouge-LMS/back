@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
+  asc,
   count,
   eq,
   inArray,
@@ -27,6 +28,9 @@ type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 export type LessonWithCourse = Lesson & { courseId: string; creatorId: string };
 
 export type DeleteLessonResult = 'deleted' | 'not-found' | 'last-lesson';
+
+// 'list-changed': the list sent is not exactly the lessons of the module.
+export type ReorderLessonsResult = Lesson[] | 'list-changed';
 
 @Injectable()
 export class LessonsRepository {
@@ -123,6 +127,57 @@ export class LessonsRepository {
         .where(and(eq(lesson.id, lessonId), eq(lesson.moduleId, moduleId)))
         .returning({ id: lesson.id });
       return deleted.length > 0 ? 'deleted' : 'not-found';
+    });
+  }
+
+  // Gives the lessons positions 1, 2, 3... in the order of lessonIds, which
+  // must be exactly the lessons of the module. Same two steps as for the
+  // modules (negative positions first) because of UNIQUE (module_id, position).
+  reorderLessons(
+    courseId: string,
+    moduleId: string,
+    lessonIds: string[],
+  ): Promise<ReorderLessonsResult> {
+    return this.db.transaction(async (tx) => {
+      await lockCourse(tx, courseId);
+
+      const current = await tx
+        .select({ id: lesson.id })
+        .from(lesson)
+        .where(eq(lesson.moduleId, moduleId));
+      const currentIds = new Set(current.map((row) => row.id));
+      if (
+        lessonIds.length !== currentIds.size ||
+        !lessonIds.every((id) => currentIds.has(id))
+      ) {
+        return 'list-changed';
+      }
+
+      await tx
+        .update(lesson)
+        .set({ position: sql`-${lesson.position}` })
+        .where(eq(lesson.moduleId, moduleId));
+
+      const finalPosition = sql.join(
+        [
+          sql`case ${lesson.id}`,
+          ...lessonIds.map(
+            (id, index) => sql`when ${id}::uuid then ${index + 1}::integer`,
+          ),
+          sql`end`,
+        ],
+        sql` `,
+      );
+      await tx
+        .update(lesson)
+        .set({ position: finalPosition })
+        .where(eq(lesson.moduleId, moduleId));
+
+      return tx
+        .select()
+        .from(lesson)
+        .where(eq(lesson.moduleId, moduleId))
+        .orderBy(asc(lesson.position));
     });
   }
 }

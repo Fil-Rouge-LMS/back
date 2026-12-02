@@ -8,9 +8,16 @@ import {
   notYourCourse,
 } from '../catalogue-errors.js';
 import { canManageCourse } from '../course-access.js';
-import { ModulesRepository } from '../modules/modules.repository.js';
+import {
+  type ModuleCourse,
+  ModulesRepository,
+} from '../modules/modules.repository.js';
 import { collectImageIds } from './lesson-images.js';
-import type { CreateLessonInput, UpdateLessonInput } from './lesson.schemas.js';
+import type {
+  CreateLessonInput,
+  ReorderLessonsInput,
+  UpdateLessonInput,
+} from './lesson.schemas.js';
 import { LessonsRepository } from './lessons.repository.js';
 
 // A lesson as the API returns it: with its courseId, without the creator.
@@ -51,6 +58,26 @@ export class LessonsService {
     // deleted between the check and the update
     if (!updated) throw lessonNotFound();
     return { ...updated, courseId };
+  }
+
+  async reorderLessons(
+    actor: Actor,
+    moduleId: string,
+    input: ReorderLessonsInput,
+  ): Promise<Lesson[]> {
+    const { courseId } = await this.assertManagesModule(actor, moduleId);
+    const result = await this.lessonsRepository.reorderLessons(
+      courseId,
+      moduleId,
+      input.lessonIds,
+    );
+    if (result === 'list-changed') {
+      throw new ConflictException({
+        status: 'fail',
+        data: { message: 'La liste des leçons a changé. Rechargez la page.' },
+      });
+    }
+    return result;
   }
 
   // Positions are not renumbered: a gap is left, as for the modules.
@@ -108,9 +135,10 @@ export class LessonsService {
   private async assertManagesModule(
     actor: Actor,
     moduleId: string,
-  ): Promise<void> {
+  ): Promise<ModuleCourse> {
     const found = await this.modulesRepository.findModuleCourse(moduleId);
     if (!found) throw moduleNotFound();
     if (!canManageCourse(actor, found)) throw notYourCourse();
+    return found;
   }
 }

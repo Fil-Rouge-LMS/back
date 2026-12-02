@@ -71,5 +71,21 @@ export const updateLessonSchema = z
     error: 'Modifiez au moins un champ.',
   });
 
+// Every lesson of the module, in the new order (409 when it changed).
+export const reorderLessonsSchema = z.strictObject(
+  {
+    lessonIds: z
+      .array(z.uuid({ error: 'Identifiant de leçon invalide.' }), {
+        error: 'Envoyez la liste des leçons.',
+      })
+      .min(1, { error: 'La liste des leçons est vide.' })
+      .refine((ids) => new Set(ids).size === ids.length, {
+        error: 'Une leçon apparaît plusieurs fois.',
+      }),
+  },
+  UNKNOWN_FIELD,
+);
+
 export type CreateLessonInput = z.output<typeof createLessonSchema>;
 export type UpdateLessonInput = z.output<typeof updateLessonSchema>;
+export type ReorderLessonsInput = z.output<typeof reorderLessonsSchema>;

@@ -612,4 +612,94 @@ describe('Lesson management (e2e)', () => {
       await deleteLesson('abc', teacherA).expect(400);
     });
   });
+
+  describe('PUT /api/catalogue/modules/:moduleId/lessons/order', () => {
+    const reorder = (
+      moduleId: string,
+      lessonIds: unknown,
+      account?: Account,
+    ) => {
+      const call = http()
+        .put(`${lessonsOf(moduleId)}/order`)
+        .send({ lessonIds });
+      return account ? call.set('Cookie', account.cookie) : call;
+    };
+
+    async function moduleWithLessons(account: Account, n: number) {
+      const { moduleId } = await createModule(account);
+      const ids: string[] = [];
+      for (let i = 1; i <= n; i++) {
+        const { body } = await createLesson(
+          moduleId,
+          { title: `Leçon ${i}` },
+          account,
+        ).expect(201);
+        ids.push(body.data.id);
+      }
+      return { moduleId, ids };
+    }
+
+    it('renumbers the lessons in the order sent', async () => {
+      const { moduleId, ids } = await moduleWithLessons(teacherA, 3);
+      const [a, b, c] = ids;
+
+      const { body } = await reorder(moduleId, [c, a, b], teacherA).expect(200);
+
+      expect(
+        body.data.map((l: { id: string; position: number }) => [
+          l.id,
+          l.position,
+        ]),
+      ).toEqual([
+        [c, 1],
+        [a, 2],
+        [b, 3],
+      ]);
+    });
+
+    it('swaps two lessons despite the UNIQUE position constraint', async () => {
+      const { moduleId, ids } = await moduleWithLessons(teacherA, 2);
+
+      const { body } = await reorder(
+        moduleId,
+        [ids[1], ids[0]],
+        teacherA,
+      ).expect(200);
+
+      expect(body.data.map((l: { id: string }) => l.id)).toEqual([
+        ids[1],
+        ids[0],
+      ]);
+    });
+
+    it('answers 409 when the list is not the lessons of the module', async () => {
+      const { moduleId, ids } = await moduleWithLessons(teacherA, 2);
+      const other = await moduleWithLessons(teacherA, 1);
+
+      const { body } = await reorder(moduleId, [ids[0]], teacherA).expect(409);
+      expect(body).toEqual({
+        status: 'fail',
+        data: { message: 'La liste des leçons a changé. Rechargez la page.' },
+      });
+      await reorder(moduleId, [ids[0], other.ids[0]], teacherA).expect(409);
+    });
+
+    it('answers 400 for an empty list, a duplicate or an invalid id', async () => {
+      const { moduleId, ids } = await moduleWithLessons(teacherA, 1);
+
+      await reorder(moduleId, [], teacherA).expect(400);
+      await reorder(moduleId, [ids[0], ids[0]], teacherA).expect(400);
+      await reorder(moduleId, ['abc'], teacherA).expect(400);
+    });
+
+    it('lets an admin reorder, and answers 401, 403 and 404', async () => {
+      const { moduleId, ids } = await moduleWithLessons(teacherA, 2);
+
+      await reorder(moduleId, [...ids].reverse(), admin).expect(200);
+      await reorder(moduleId, ids).expect(401);
+      await reorder(moduleId, ids, student).expect(403);
+      await reorder(moduleId, ids, teacherB).expect(403);
+      await reorder(UNKNOWN_ID, [UNKNOWN_ID], teacherA).expect(404);
+    });
+  });
 });
