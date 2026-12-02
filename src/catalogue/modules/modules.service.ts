@@ -8,7 +8,11 @@ import type { Actor } from '../../common/decorators/current-actor.decorator.js';
 import type { CourseModule } from '../../db/schema/index.js';
 import { CatalogueRepository } from '../catalogue.repository.js';
 import { canManageCourse } from '../course-access.js';
-import type { CreateModuleInput, UpdateModuleInput } from './module.schemas.js';
+import type {
+  CreateModuleInput,
+  ReorderModulesInput,
+  UpdateModuleInput,
+} from './module.schemas.js';
 import { type ModuleCourse, ModulesRepository } from './modules.repository.js';
 
 // PostgreSQL error code of a UNIQUE constraint violation. Drizzle wraps the
@@ -80,6 +84,27 @@ export class ModulesService {
     // deleted between the check and the update
     if (!updated) throw moduleNotFound();
     return updated;
+  }
+
+  // The front sends the list it shows: if a module was added or deleted
+  // meanwhile, the list is out of date and the order is not applied.
+  async reorderModules(
+    actor: Actor,
+    courseId: string,
+    input: ReorderModulesInput,
+  ): Promise<CourseModule[]> {
+    await this.assertManagesCourse(actor, courseId);
+    const result = await this.modulesRepository.reorderModules(
+      courseId,
+      input.moduleIds,
+    );
+    if (result === 'list-changed') {
+      throw new ConflictException({
+        status: 'fail',
+        data: { message: 'La liste des modules a changé. Rechargez la page.' },
+      });
+    }
+    return result;
   }
 
   // Positions are not renumbered: a gap is left (1, 3), the order stays right

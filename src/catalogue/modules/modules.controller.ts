@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
 } from '@nestjs/common';
 import {
   type Actor,
@@ -17,6 +18,8 @@ import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
 import {
   createModuleSchema,
   type CreateModuleInput,
+  reorderModulesSchema,
+  type ReorderModulesInput,
   updateModuleSchema,
   type UpdateModuleInput,
 } from './module.schemas.js';
@@ -38,6 +41,21 @@ export class ModulesController {
     return {
       status: 'success',
       data: await this.modulesService.createModule(actor, courseId, input),
+    };
+  }
+
+  // Static segment "order": no conflict with a module id, which is under
+  // /catalogue/modules/:moduleId, not under /courses/:courseId/modules.
+  @Put('courses/:courseId/modules/order')
+  async reorderModules(
+    @CurrentActor() actor: Actor,
+    @Param('courseId', parseUuid('courseId')) courseId: string,
+    @Body(new ZodValidationPipe(reorderModulesSchema))
+    input: ReorderModulesInput,
+  ) {
+    return {
+      status: 'success',
+      data: await this.modulesService.reorderModules(actor, courseId, input),
     };
   }
 

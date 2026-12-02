@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../../db/db.module.js';
 import { DRIZZLE } from '../../db/db.module.js';
 import {
@@ -14,6 +14,9 @@ export type ModuleCourse = Pick<Course, 'creatorId' | 'status'> & {
 };
 
 export type DeleteModuleResult = 'deleted' | 'not-found' | 'last-module';
+
+// 'list-changed': the list sent is not exactly the modules of the course.
+export type ReorderModulesResult = CourseModule[] | 'list-changed';
 
 @Injectable()
 export class ModulesRepository {
@@ -103,6 +106,66 @@ export class ModulesRepository {
         )
         .returning({ id: courseModule.id });
       return deleted.length > 0 ? 'deleted' : 'not-found';
+    });
+  }
+
+  // Gives the modules positions 1, 2, 3... in the order of moduleIds, which
+  // must be exactly the modules of the course. Same lock as deleteModule, so
+  // a deletion cannot change the list while it is reordered.
+  reorderModules(
+    courseId: string,
+    moduleIds: string[],
+  ): Promise<ReorderModulesResult> {
+    return this.db.transaction(async (tx) => {
+      await tx
+        .select({ id: course.id })
+        .from(course)
+        .where(eq(course.id, courseId))
+        .for('update');
+
+      const current = await tx
+        .select({ id: courseModule.id })
+        .from(courseModule)
+        .where(eq(courseModule.courseId, courseId));
+      const currentIds = new Set(current.map((row) => row.id));
+      // moduleIds has no duplicates (schema), so same size + every id known
+      // means the same set of modules
+      if (
+        moduleIds.length !== currentIds.size ||
+        !moduleIds.every((id) => currentIds.has(id))
+      ) {
+        return 'list-changed';
+      }
+
+      // UNIQUE (course_id, position) is checked on every row: writing the
+      // final positions directly could hit a position still held by another
+      // module. Step 1 moves every module to a negative position, which
+      // frees 1, 2, 3...; step 2 writes the final positions.
+      await tx
+        .update(courseModule)
+        .set({ position: sql`-${courseModule.position}` })
+        .where(eq(courseModule.courseId, courseId));
+
+      const finalPosition = sql.join(
+        [
+          sql`case ${courseModule.id}`,
+          ...moduleIds.map(
+            (id, index) => sql`when ${id}::uuid then ${index + 1}::integer`,
+          ),
+          sql`end`,
+        ],
+        sql` `,
+      );
+      await tx
+        .update(courseModule)
+        .set({ position: finalPosition })
+        .where(eq(courseModule.courseId, courseId));
+
+      return tx
+        .select()
+        .from(courseModule)
+        .where(eq(courseModule.courseId, courseId))
+        .orderBy(asc(courseModule.position));
     });
   }
 }

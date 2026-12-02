@@ -17,6 +17,11 @@ function setup(found: unknown = course, moduleCourse: unknown = course) {
   const modulesRepository = {
     findModuleCourse: vi.fn().mockResolvedValue(moduleCourse),
     deleteModule: vi.fn().mockResolvedValue('deleted'),
+    reorderModules: vi
+      .fn()
+      .mockImplementation((_courseId: string, ids: string[]) =>
+        ids.map((id, index) => ({ id, position: index + 1 })),
+      ),
     updateModule: vi.fn().mockImplementation((id: string, changes: object) => ({
       id,
       ...changes,
@@ -206,5 +211,59 @@ describe('ModulesService.deleteModule', () => {
     await expect(service.deleteModule(owner, 'm1')).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+});
+
+describe('ModulesService.reorderModules', () => {
+  const input = { moduleIds: ['m2', 'm1'] };
+
+  it('reorders the modules of a course of the caller', async () => {
+    const { service, modulesRepository } = setup();
+
+    const modules = await service.reorderModules(owner, 'c1', input);
+
+    expect(modulesRepository.reorderModules).toHaveBeenCalledWith('c1', [
+      'm2',
+      'm1',
+    ]);
+    expect(modules).toEqual([
+      { id: 'm2', position: 1 },
+      { id: 'm1', position: 2 },
+    ]);
+  });
+
+  it('lets an admin reorder the modules of any course', async () => {
+    const { service, modulesRepository } = setup();
+
+    await service.reorderModules(admin, 'c1', input);
+
+    expect(modulesRepository.reorderModules).toHaveBeenCalled();
+  });
+
+  it('answers 404 when the course does not exist or was deleted', async () => {
+    const { service, modulesRepository } = setup(null);
+
+    await expect(
+      service.reorderModules(owner, 'c1', input),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(modulesRepository.reorderModules).not.toHaveBeenCalled();
+  });
+
+  it('refuses the course of another teacher', async () => {
+    const { service, modulesRepository } = setup();
+
+    await expect(
+      service.reorderModules(otherTeacher, 'c1', input),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(modulesRepository.reorderModules).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 when the list is not the modules of the course', async () => {
+    const { service, modulesRepository } = setup();
+    modulesRepository.reorderModules.mockResolvedValue('list-changed');
+
+    await expect(
+      service.reorderModules(owner, 'c1', input),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

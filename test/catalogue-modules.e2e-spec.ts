@@ -446,4 +446,168 @@ describe('Module management (e2e)', () => {
       await deleteModule('abc', teacherA).expect(400);
     });
   });
+
+  describe('PUT /api/catalogue/courses/:courseId/modules/order', () => {
+    const orderOf = (courseId: string) => `${modulesOf(courseId)}/order`;
+
+    async function courseWithModules(account: Account, n: number) {
+      const { id: courseId } = await createCourse(account);
+      const ids: string[] = [];
+      for (let i = 1; i <= n; i++) {
+        const { body } = await http()
+          .post(modulesOf(courseId))
+          .set('Cookie', account.cookie)
+          .send({ title: `Module ${i}` })
+          .expect(201);
+        ids.push(body.data.id);
+      }
+      return { courseId, ids };
+    }
+
+    const reorder = (
+      courseId: string,
+      moduleIds: unknown,
+      account?: Account,
+    ) => {
+      const call = http().put(orderOf(courseId)).send({ moduleIds });
+      return account ? call.set('Cookie', account.cookie) : call;
+    };
+
+    it('renumbers the modules in the order sent', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 3);
+      const [a, b, c] = ids;
+
+      const { body } = await reorder(courseId, [c, a, b], teacherA).expect(200);
+
+      expect(
+        (body.data as { id: string; position: number }[]).map((m) => [
+          m.id,
+          m.position,
+        ]),
+      ).toEqual([
+        [c, 1],
+        [a, 2],
+        [b, 3],
+      ]);
+    });
+
+    it('swaps two modules despite the UNIQUE position constraint', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 2);
+      const [a, b] = ids;
+
+      const { body } = await reorder(courseId, [b, a], teacherA).expect(200);
+
+      expect(body.data.map((m: { id: string }) => m.id)).toEqual([b, a]);
+    });
+
+    it('fills the gaps left by a deletion', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 3);
+      const [a, b, c] = ids;
+      await http()
+        .delete(`/api/catalogue/modules/${b}`)
+        .set('Cookie', teacherA.cookie)
+        .expect(200);
+
+      const { body } = await reorder(courseId, [c, a], teacherA).expect(200);
+
+      expect(body.data.map((m: { position: number }) => m.position)).toEqual([
+        1, 2,
+      ]);
+    });
+
+    it('lets an admin reorder the modules of a teacher', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 2);
+
+      await reorder(courseId, [...ids].reverse(), admin).expect(200);
+    });
+
+    it('answers 409 when a module is missing from the list', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 3);
+
+      const { body } = await reorder(
+        courseId,
+        ids.slice(0, 2),
+        teacherA,
+      ).expect(409);
+
+      expect(body).toEqual({
+        status: 'fail',
+        data: { message: 'La liste des modules a changé. Rechargez la page.' },
+      });
+    });
+
+    it('answers 409 when the list holds a module of another course', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 2);
+      const other = await courseWithModules(teacherA, 1);
+
+      await reorder(courseId, [ids[0], other.ids[0]], teacherA).expect(409);
+    });
+
+    it('leaves the positions unchanged after a refused list', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 2);
+      await reorder(courseId, [ids[1]], teacherA).expect(409);
+
+      const { body } = await http()
+        .get(`/api/catalogue/courses/${courseId}`)
+        .set('Cookie', teacherA.cookie)
+        .expect(200);
+
+      expect(
+        body.data.modules.map((m: { id: string; position: number }) => [
+          m.id,
+          m.position,
+        ]),
+      ).toEqual([
+        [ids[0], 1],
+        [ids[1], 2],
+      ]);
+    });
+
+    it('answers 400 for an empty list, a duplicate or an invalid id', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 2);
+
+      const empty = await reorder(courseId, [], teacherA).expect(400);
+      expect(empty.body.data).toEqual({
+        moduleIds: 'La liste des modules est vide.',
+      });
+
+      const duplicate = await reorder(
+        courseId,
+        [ids[0], ids[0]],
+        teacherA,
+      ).expect(400);
+      expect(duplicate.body.data).toEqual({
+        moduleIds: 'Un module apparaît plusieurs fois.',
+      });
+
+      const invalid = await reorder(courseId, ['abc'], teacherA).expect(400);
+      expect(invalid.body.data).toEqual({
+        'moduleIds.0': 'Identifiant de module invalide.',
+      });
+
+      const missing = await http()
+        .put(orderOf(courseId))
+        .set('Cookie', teacherA.cookie)
+        .send({})
+        .expect(400);
+      expect(missing.body.data).toEqual({
+        moduleIds: 'Envoyez la liste des modules.',
+      });
+    });
+
+    it('answers 401 without a session', async () => {
+      await reorder(UNKNOWN_ID, [UNKNOWN_ID]).expect(401);
+    });
+
+    it('answers 403 to a student and to another teacher', async () => {
+      const { courseId, ids } = await courseWithModules(teacherA, 2);
+
+      await reorder(courseId, ids, student).expect(403);
+      await reorder(courseId, ids, teacherB).expect(403);
+    });
+
+    it('answers 404 for an unknown course', async () => {
+      await reorder(UNKNOWN_ID, [UNKNOWN_ID], teacherA).expect(404);
+    });
+  });
 });

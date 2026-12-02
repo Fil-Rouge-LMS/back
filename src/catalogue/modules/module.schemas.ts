@@ -22,5 +22,22 @@ export const createModuleSchema = z.strictObject(moduleFields, UNKNOWN_FIELD);
 // too: an empty body would change nothing.
 export const updateModuleSchema = z.strictObject(moduleFields, UNKNOWN_FIELD);
 
+// Every module of the course, in the new order. Comparing the list with the
+// modules in the database is the service's job (409 when it changed).
+export const reorderModulesSchema = z.strictObject(
+  {
+    moduleIds: z
+      .array(z.uuid({ error: 'Identifiant de module invalide.' }), {
+        error: 'Envoyez la liste des modules.',
+      })
+      .min(1, { error: 'La liste des modules est vide.' })
+      .refine((ids) => new Set(ids).size === ids.length, {
+        error: 'Un module apparaît plusieurs fois.',
+      }),
+  },
+  UNKNOWN_FIELD,
+);
+
 export type CreateModuleInput = z.output<typeof createModuleSchema>;
 export type UpdateModuleInput = z.output<typeof updateModuleSchema>;
+export type ReorderModulesInput = z.output<typeof reorderModulesSchema>;
