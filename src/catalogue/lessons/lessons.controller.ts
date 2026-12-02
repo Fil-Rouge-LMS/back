@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import {
   type Actor,
   CurrentActor,
@@ -54,5 +63,15 @@ export class LessonsController {
       status: 'success',
       data: await this.lessonsService.updateLesson(actor, lessonId, input),
     };
+  }
+
+  @Delete('lessons/:lessonId')
+  @HttpCode(200)
+  async deleteLesson(
+    @CurrentActor() actor: Actor,
+    @Param('lessonId', parseUuid('lessonId')) lessonId: string,
+  ) {
+    await this.lessonsService.deleteLesson(actor, lessonId);
+    return { status: 'success', data: null };
   }
 }

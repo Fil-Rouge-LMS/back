@@ -53,6 +53,26 @@ export class LessonsService {
     return { ...updated, courseId };
   }
 
+  // Positions are not renumbered: a gap is left, as for the modules.
+  async deleteLesson(actor: Actor, lessonId: string): Promise<void> {
+    const { moduleId, courseId } = await this.getLesson(actor, lessonId);
+    const result = await this.lessonsRepository.deleteLesson(
+      lessonId,
+      moduleId,
+      courseId,
+    );
+    if (result === 'not-found') throw lessonNotFound();
+    if (result === 'last-lesson') {
+      throw new ConflictException({
+        status: 'fail',
+        data: {
+          message:
+            'Dans un cours publié, chaque module doit garder au moins une leçon.',
+        },
+      });
+    }
+  }
+
   async createLesson(
     actor: Actor,
     moduleId: string,

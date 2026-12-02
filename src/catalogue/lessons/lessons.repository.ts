@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   and,
+  count,
   eq,
   inArray,
   isNull,
@@ -24,6 +25,8 @@ type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 // A lesson with the course it belongs to: courseId for the front, creatorId
 // to check who may manage it.
 export type LessonWithCourse = Lesson & { courseId: string; creatorId: string };
+
+export type DeleteLessonResult = 'deleted' | 'not-found' | 'last-lesson';
 
 @Injectable()
 export class LessonsRepository {
@@ -94,6 +97,46 @@ export class LessonsRepository {
       return updated;
     });
   }
+
+  // Deletes the lesson, with its quizzes, the progress of the students and
+  // its image rows (ON DELETE CASCADE; the files go at the next cleanup).
+  // In a published course, a module keeps at least one lesson.
+  deleteLesson(
+    lessonId: string,
+    moduleId: string,
+    courseId: string,
+  ): Promise<DeleteLessonResult> {
+    return this.db.transaction(async (tx) => {
+      const locked = await lockCourse(tx, courseId);
+      if (!locked) return 'not-found';
+
+      if (locked.status === 'PUBLISHED') {
+        const [{ total }] = await tx
+          .select({ total: count() })
+          .from(lesson)
+          .where(eq(lesson.moduleId, moduleId));
+        if (total <= 1) return 'last-lesson';
+      }
+
+      const deleted = await tx
+        .delete(lesson)
+        .where(and(eq(lesson.id, lessonId), eq(lesson.moduleId, moduleId)))
+        .returning({ id: lesson.id });
+      return deleted.length > 0 ? 'deleted' : 'not-found';
+    });
+  }
+}
+
+// Locks the course row until the end of the transaction (FOR UPDATE). Every
+// change of the structure of a course (deleting or reordering a module or a
+// lesson) takes this lock first, so they run one after the other.
+async function lockCourse(tx: Transaction, courseId: string) {
+  const [locked] = await tx
+    .select({ status: course.status })
+    .from(course)
+    .where(eq(course.id, courseId))
+    .for('update');
+  return locked;
 }
 
 // The images taken out of the content lose their lessonId: the hourly

@@ -28,6 +28,7 @@ const input = {
 
 function setup(found: unknown = moduleCourse) {
   const lessonsRepository = {
+    deleteLesson: vi.fn().mockResolvedValue('deleted'),
     updateLesson: vi.fn().mockImplementation((id: string, changes: object) => ({
       id,
       moduleId: 'm1',
@@ -214,5 +215,55 @@ describe('LessonsService.updateLesson', () => {
     await expect(
       service.updateLesson(owner, 'l1', { title: 'Nouveau' }),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
+
+describe('LessonsService.deleteLesson', () => {
+  it('deletes a lesson of a course of the caller', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await service.deleteLesson(owner, 'l1');
+
+    expect(lessonsRepository.deleteLesson).toHaveBeenCalledWith(
+      'l1',
+      'm1',
+      'c1',
+    );
+  });
+
+  it('answers 404 when the lesson does not exist', async () => {
+    const { service, lessonsRepository } = setup(null);
+
+    await expect(service.deleteLesson(owner, 'l1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(lessonsRepository.deleteLesson).not.toHaveBeenCalled();
+  });
+
+  it('refuses a lesson of another teacher', async () => {
+    const { service, lessonsRepository } = setup();
+
+    await expect(
+      service.deleteLesson(otherTeacher, 'l1'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(lessonsRepository.deleteLesson).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 when the lesson is deleted in the meantime', async () => {
+    const { service, lessonsRepository } = setup();
+    lessonsRepository.deleteLesson.mockResolvedValue('not-found');
+
+    await expect(service.deleteLesson(owner, 'l1')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('answers 409 for the last lesson of a module of a published course', async () => {
+    const { service, lessonsRepository } = setup();
+    lessonsRepository.deleteLesson.mockResolvedValue('last-lesson');
+
+    await expect(service.deleteLesson(owner, 'l1')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 });

@@ -506,4 +506,110 @@ describe('Lesson management (e2e)', () => {
       });
     });
   });
+
+  describe('DELETE /api/catalogue/lessons/:lessonId', () => {
+    const deleteLesson = (lessonId: string, account?: Account) => {
+      const call = http().delete(`/api/catalogue/lessons/${lessonId}`);
+      return account ? call.set('Cookie', account.cookie) : call;
+    };
+
+    async function lessonsIn(account: Account, n: number) {
+      const { courseId, moduleId } = await createModule(account);
+      const ids: string[] = [];
+      for (let i = 1; i <= n; i++) {
+        const { body } = await createLesson(
+          moduleId,
+          { title: `Leçon ${i}` },
+          account,
+        ).expect(201);
+        ids.push(body.data.id);
+      }
+      return { courseId, moduleId, ids };
+    }
+
+    const publish = (courseId: string) =>
+      db
+        .update(course)
+        .set({ status: 'PUBLISHED' })
+        .where(eq(course.id, courseId));
+
+    it('deletes the lesson and its image rows', async () => {
+      const imageId = await insertImage();
+      const { moduleId } = await createModule(teacherA);
+      const { body: created } = await createLesson(
+        moduleId,
+        {
+          title: 'Avec image',
+          content: {
+            type: 'doc',
+            content: [{ type: 'image', attrs: { imageId } }],
+          },
+        },
+        teacherA,
+      ).expect(201);
+
+      const { body } = await deleteLesson(created.data.id, teacherA).expect(
+        200,
+      );
+
+      expect(body).toEqual({ status: 'success', data: null });
+      const rows = await db
+        .select({ id: image.id })
+        .from(image)
+        .where(eq(image.id, imageId));
+      expect(rows).toEqual([]);
+      await deleteLesson(created.data.id, teacherA).expect(404);
+    });
+
+    it('leaves a gap in the positions', async () => {
+      const { moduleId, ids } = await lessonsIn(teacherA, 2);
+      await deleteLesson(ids[0], teacherA).expect(200);
+
+      const { body } = await createLesson(
+        moduleId,
+        { title: 'Leçon 3' },
+        teacherA,
+      ).expect(201);
+
+      expect(body.data.position).toBe(3);
+    });
+
+    it('answers 409 for the last lesson of a module of a published course', async () => {
+      const { courseId, ids } = await lessonsIn(teacherA, 2);
+      await publish(courseId);
+
+      await deleteLesson(ids[0], teacherA).expect(200);
+      const { body } = await deleteLesson(ids[1], teacherA).expect(409);
+
+      expect(body).toEqual({
+        status: 'fail',
+        data: {
+          message:
+            'Dans un cours publié, chaque module doit garder au moins une leçon.',
+        },
+      });
+    });
+
+    it('deletes the last lesson of a draft', async () => {
+      const { ids } = await lessonsIn(teacherA, 1);
+
+      await deleteLesson(ids[0], teacherA).expect(200);
+    });
+
+    it('lets an admin delete the lesson of a teacher', async () => {
+      const { ids } = await lessonsIn(teacherA, 1);
+
+      await deleteLesson(ids[0], admin).expect(200);
+    });
+
+    it('answers 401, 403, 404 and 400 like the other routes', async () => {
+      const { ids } = await lessonsIn(teacherA, 1);
+
+      await deleteLesson(ids[0]).expect(401);
+      await deleteLesson(ids[0], student).expect(403);
+      await deleteLesson(ids[0], teacherB).expect(403);
+      await deleteLesson(UNKNOWN_ID, teacherA).expect(404);
+      await deleteLesson('abc', teacherA).expect(400);
+    });
+  });
 });
