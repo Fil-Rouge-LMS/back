@@ -1,7 +1,8 @@
 import type { Actor } from '../common/decorators/current-actor.decorator.js';
 
-// A course is managed by its creator, or by any admin. Also meant for the
-// modules and lessons of the course.
+// Decided on 30 November 2026: an admin manages every course, a teacher only
+// the courses they created. Modules, lessons and their images are checked
+// on their parent course.
 export function canManageCourse(
   actor: Actor,
   course: { creatorId: string },
