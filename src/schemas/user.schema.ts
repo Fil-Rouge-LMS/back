@@ -4,7 +4,7 @@ const NAME_MAX_LENGTH = 100;
 
 const nameField = (label: string) =>
   z
-    .string({ error: `${label} doit être des caractères.` })
+    .string({ error: `${label} doit être du texte.` })
     .trim()
     .min(1, { error: `${label} ne peut pas être vide.` })
     .max(NAME_MAX_LENGTH, {
@@ -17,19 +17,19 @@ const nameField = (label: string) =>
 export const updateProfileSchema = z
   .strictObject(
     {
-      firstName: nameField('First name'),
-      lastName: nameField('Last name'),
+      firstName: nameField('Prénom'),
+      lastName: nameField('Nom de famille'),
     },
     {
       error: (issue) =>
         issue.code === 'unrecognized_keys'
-          ? 'This field cannot be updated.'
-          : 'The request body must be a JSON object.',
+          ? 'Ce ou ces champs ne peuvent pas être modifiés.'
+          : 'Le corps de la requête doit être un objet JSON.',
     },
   )
   .partial()
   .refine((input) => Object.keys(input).length > 0, {
-    error: 'No changes to save.',
+    error: 'Aucune modification à enregistrer.',
     // only when the fields are valid: an unknown field already explains
     // why the request is refused
     when: (payload) => payload.issues.length === 0,
