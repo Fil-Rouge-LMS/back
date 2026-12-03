@@ -139,7 +139,7 @@ export class MediaService {
     }
 
     const roles = await this.authRepository.findRoleLabels(userId);
-    if (!canManageCourse(lessonCourse, { id: userId, roles })) {
+    if (!canManageCourse({ id: userId, roles }, lessonCourse)) {
       throw new ForbiddenException({
         status: 'fail',
         data: { message: "Vous n'avez pas accès à cette leçon." },

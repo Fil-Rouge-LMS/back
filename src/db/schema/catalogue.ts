@@ -58,6 +58,10 @@ export const course = pgTable('course', {
   coverImageId: uuid('cover_image_id').references((): AnyPgColumn => image.id, {
     onDelete: 'set null',
   }),
+  // Soft delete: set when the course is deleted, null while it is active. The
+  // row stays so that enrollments and progression are kept. Not the same as
+  // the ARCHIVED status, which keeps the course visible to its managers.
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
 });
 
 // `courseModule` in TypeScript to avoid confusion with Node's global

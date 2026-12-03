@@ -1,22 +1,22 @@
 import { canManageCourse } from './course-access.js';
 
-const course = { creatorId: 'teacher-1' };
+const course = { creatorId: 'teacher-a' };
 
 describe('canManageCourse', () => {
   it('lets the creator manage the course', () => {
     expect(
-      canManageCourse(course, { id: 'teacher-1', roles: ['TEACHER'] }),
+      canManageCourse({ id: 'teacher-a', roles: ['TEACHER'] }, course),
     ).toBe(true);
   });
 
   it('refuses another teacher', () => {
     expect(
-      canManageCourse(course, { id: 'teacher-2', roles: ['TEACHER'] }),
+      canManageCourse({ id: 'teacher-b', roles: ['TEACHER'] }, course),
     ).toBe(false);
   });
 
-  it('lets an admin manage any course', () => {
-    expect(canManageCourse(course, { id: 'admin-1', roles: ['ADMIN'] })).toBe(
+  it('lets any admin manage the course', () => {
+    expect(canManageCourse({ id: 'admin', roles: ['ADMIN'] }, course)).toBe(
       true,
     );
   });

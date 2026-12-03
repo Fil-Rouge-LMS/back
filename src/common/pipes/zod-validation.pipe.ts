@@ -1,14 +1,14 @@
 import { BadRequestException, PipeTransform } from '@nestjs/common';
-import type { ZodType } from 'zod';
+import type { z } from 'zod';
 
-// Validates a request body against a Zod schema. On failure, answers 400 in
-// JSend "fail" format, with one message per field:
-// { status: 'fail', data: { size: '...' } }
+// Validates a request body against a Zod schema and returns the parsed value
+// (trimmed strings, defaults...). On failure, answers 400 in JSend "fail"
+// format, with one message per field: { status: 'fail', data: { title: '...' } }
 // Usage: @Body(new ZodValidationPipe(schema)) body: Type
-export class ZodValidationPipe<T> implements PipeTransform<unknown, T> {
-  constructor(private readonly schema: ZodType<T>) {}
+export class ZodValidationPipe<T extends z.ZodType> implements PipeTransform {
+  constructor(private readonly schema: T) {}
 
-  transform(value: unknown): T {
+  transform(value: unknown): z.output<T> {
     const result = this.schema.safeParse(value);
     if (result.success) {
       return result.data;
