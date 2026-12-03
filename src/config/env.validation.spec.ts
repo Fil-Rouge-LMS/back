@@ -4,6 +4,11 @@ const valid = {
   DATABASE_URL: 'postgresql://localhost/db',
   BETTER_AUTH_SECRET: 'x'.repeat(32),
   BETTER_AUTH_URL: 'http://localhost:3000',
+  S3_ENDPOINT: 'https://s3.example.com',
+  S3_REGION: 'test-region',
+  S3_BUCKET: 'test-bucket',
+  S3_ACCESS_KEY_ID: 'test-key-id',
+  S3_SECRET_ACCESS_KEY: 'test-secret',
 };
 
 describe('validateEnv', () => {
@@ -11,7 +16,16 @@ describe('validateEnv', () => {
     expect(validateEnv(valid)).toBe(valid);
   });
 
-  it.each(['DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL'])(
+  it.each([
+    'DATABASE_URL',
+    'BETTER_AUTH_SECRET',
+    'BETTER_AUTH_URL',
+    'S3_ENDPOINT',
+    'S3_REGION',
+    'S3_BUCKET',
+    'S3_ACCESS_KEY_ID',
+    'S3_SECRET_ACCESS_KEY',
+  ])(
     'refuses a missing %s',
     (name) => {
       expect(() => validateEnv({ ...valid, [name]: undefined })).toThrow(

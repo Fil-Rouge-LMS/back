@@ -104,12 +104,13 @@ export const lesson = pgTable(
   (table) => [unique().on(table.moduleId, table.position)],
 );
 
-// Image uploaded to Cloudflare R2. Images from external URLs are not stored here.
+// Image uploaded to the bucket (Backblaze B2). Images from external URLs are not stored here.
 // lesson_id is set for an image inserted in a lesson, null for a cover image.
-// Warning: the cascade deletes the database row, never the file in R2.
+// Warning: the cascade deletes the database row, never the file in the bucket:
+// the hourly cleanup (src/media/cleanup/image-cleanup.service.ts) deletes it later.
 export const image = pgTable('image', {
   id: uuid('id').primaryKey().defaultRandom(),
-  // path of the object in the R2 bucket
+  // path of the object in the bucket
   storageKey: varchar('storage_key', { length: 512 }).notNull().unique(),
   alt: varchar('alt', { length: 255 }).notNull(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true })
