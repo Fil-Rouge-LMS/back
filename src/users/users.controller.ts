@@ -22,8 +22,8 @@ export class UsersController {
     };
   }
 
+  // No @AllowPendingPasswordChange(): a temporary password must be replaced first.
   @Patch('me')
-  @AllowPendingPasswordChange()
   async updateMe(
     @CurrentUser() user: SessionUser,
     @Body(new ZodValidationPipe(updateProfileSchema)) body: UpdateProfileInput,
