@@ -45,7 +45,7 @@ export class UsersService {
     if (!updated) {
       throw new NotFoundException({
         status: 'fail',
-        data: { message: 'User not found.' },
+        data: { message: 'Utilisateur introuvable.' },
       });
     }
 

@@ -4,11 +4,11 @@ const NAME_MAX_LENGTH = 100;
 
 const nameField = (label: string) =>
   z
-    .string({ error: `${label} must be a string.` })
+    .string({ error: `${label} doit être des caractères.` })
     .trim()
-    .min(1, { error: `${label} cannot be empty.` })
+    .min(1, { error: `${label} ne peut pas être vide.` })
     .max(NAME_MAX_LENGTH, {
-      error: `${label} must not exceed ${NAME_MAX_LENGTH} characters.`,
+      error: `${label} ne peut pas dépasser ${NAME_MAX_LENGTH} caractères.`,
     });
 
 // PATCH /users/me. The email and the password go through Better Auth
