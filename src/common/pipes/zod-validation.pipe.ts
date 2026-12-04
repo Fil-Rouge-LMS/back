@@ -3,9 +3,10 @@ import type { PipeTransform } from '@nestjs/common';
 import type { z } from 'zod';
 
 // Validates a @Body() or @Query() against a Zod schema and returns the parsed
-// value (trimmed strings, defaults...). On failure, answers 400 in JSend with
-// one message per field: { status: 'fail', data: { firstName: '...' } }.
-// Errors that concern the whole object (refine, empty body) go under `message`.
+// value (trimmed strings, defaults...). On failure, answers 400 in JSend "fail"
+// format, with one message per field: { status: 'fail', data: { title: '...' } }
+// Errors that concern the whole object (refine, empty body) go under "body".
+// Usage: @Body(new ZodValidationPipe(schema)) body: Type
 @Injectable()
 export class ZodValidationPipe<T extends z.ZodType> implements PipeTransform {
   constructor(private readonly schema: T) {}
@@ -22,7 +23,7 @@ export class ZodValidationPipe<T extends z.ZodType> implements PipeTransform {
       const keys =
         issue.code === 'unrecognized_keys'
           ? issue.keys
-          : [issue.path.length > 0 ? issue.path.join('.') : 'message'];
+          : [issue.path.join('.') || 'body'];
       for (const key of keys) {
         // keep the first message of each field
         data[key] ??= issue.message;

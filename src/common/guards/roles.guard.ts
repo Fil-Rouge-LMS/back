@@ -28,12 +28,15 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const { user } = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
+    const { user } = request;
     // An empty @RequireRoles() allows nobody, and a role-protected route
     // stays closed if it was also marked @Public() by mistake.
     if (required.length && user) {
       const roles = await this.authRepository.findRoleLabels(user.id);
       if (required.some((role) => roles.includes(role))) {
+        // read by @CurrentActor(), so that services do not query them again
+        request.roles = roles;
         return true;
       }
     }
