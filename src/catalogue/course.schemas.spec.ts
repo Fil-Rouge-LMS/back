@@ -1,6 +1,7 @@
 import {
   catalogueQuerySchema,
   createCourseSchema,
+  managedCoursesQuerySchema,
   updateCourseSchema,
 } from './course.schemas.js';
 
@@ -97,6 +98,39 @@ describe('catalogueQuerySchema', () => {
     ['level', { level: ['BEGINNER', 'ADVANCED'] }],
   ])('refuses an invalid %s', (field, query) => {
     const result = catalogueQuerySchema.safeParse(query);
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual([field]);
+  });
+});
+
+describe('managedCoursesQuerySchema', () => {
+  it('applies the default page and limit', () => {
+    expect(managedCoursesQuerySchema.parse({})).toEqual({ page: 1, limit: 10 });
+  });
+
+  it('reads the status, the page and the limit, and treats an empty status as absent', () => {
+    expect(
+      managedCoursesQuerySchema.parse({
+        status: 'DRAFT',
+        page: '2',
+        limit: '20',
+      }),
+    ).toEqual({ status: 'DRAFT', page: 2, limit: 20 });
+    expect(managedCoursesQuerySchema.parse({ status: '' })).toEqual({
+      page: 1,
+      limit: 10,
+    });
+  });
+
+  it.each([
+    ['status', { status: 'ARCHIVED' }],
+    ['status', { status: 'draft' }],
+    ['page', { page: '0' }],
+    ['limit', { limit: '0' }],
+    ['limit', { limit: '51' }],
+  ])('refuses an invalid %s', (field, query) => {
+    const result = managedCoursesQuerySchema.safeParse(query);
 
     expect(result.success).toBe(false);
     expect(result.error?.issues[0].path).toEqual([field]);

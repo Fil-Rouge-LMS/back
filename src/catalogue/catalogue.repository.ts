@@ -1,5 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, ilike, isNull, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  isNull,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 import type { Database } from '../db/db.module.js';
 import { DRIZZLE } from '../db/db.module.js';
 import {
@@ -9,7 +20,7 @@ import {
   lesson,
   type NewCourse,
 } from '../db/schema/index.js';
-import type { CatalogueQuery } from './course.schemas.js';
+import type { CatalogueQuery, ManagedCoursesQuery } from './course.schemas.js';
 
 // Columns returned by the API: deletedAt stays internal.
 const courseColumns = {
@@ -51,6 +62,18 @@ export type CatalogueItem = Pick<
   | 'coverImageId'
   | 'createdAt'
 > & { moduleCount: number; lessonCount: number; totalMinutes: number };
+
+export type ManagedCourseItem = CourseView & {
+  moduleCount: number;
+  lessonCount: number;
+};
+
+// Number of courses per tab of the managers' list.
+export type ManagedCourseCounts = {
+  all: number;
+  published: number;
+  draft: number;
+};
 
 export type CatalogueFacets = {
   theme: Partial<Record<Course['theme'], number>>;
@@ -99,22 +122,6 @@ export class CatalogueRepository {
     return found;
   }
 
-  findActiveCoursesByCreator(creatorId: string): Promise<CourseView[]> {
-    return this.db
-      .select(courseColumns)
-      .from(course)
-      .where(and(eq(course.creatorId, creatorId), isActive))
-      .orderBy(desc(course.createdAt));
-  }
-
-  findAllActiveCourses(): Promise<CourseView[]> {
-    return this.db
-      .select(courseColumns)
-      .from(course)
-      .where(isActive)
-      .orderBy(desc(course.createdAt));
-  }
-
   async updateCourse(
     id: string,
     changes: CourseChanges,
@@ -137,16 +144,11 @@ export class CatalogueRepository {
     return deleted.length > 0;
   }
 
-  // Public catalogue: one page of courses, the total and the option counts.
-  async listCatalogue(query: CatalogueQuery): Promise<{
-    items: CatalogueItem[];
-    total: number;
-    facets: CatalogueFacets;
-  }> {
-    const where = catalogueConditions(query);
-    // Totals shown on each card, computed once per course: modules, lessons
-    // and the sum of their estimates (a lesson without one counts for 0).
-    const programStats = this.db
+  // Totals of each course, computed once per course: modules, lessons and the
+  // sum of their estimates (a lesson without one counts for 0). A course
+  // without modules has no row: read the columns with coalesce.
+  private programStats() {
+    return this.db
       .select({
         courseId: courseModule.courseId,
         moduleCount: sql<number>`count(distinct ${courseModule.id})::int`.as(
@@ -162,6 +164,69 @@ export class CatalogueRepository {
       .leftJoin(lesson, eq(lesson.moduleId, courseModule.id))
       .groupBy(courseModule.courseId)
       .as('program_stats');
+  }
+
+  // Courses of their managers: one page, the total of the current tab and the
+  // number of courses per tab. Without creatorId (admin), every course is
+  // listed. Archived courses are never listed.
+  async listManagedCourses(
+    query: ManagedCoursesQuery,
+    creatorId?: string,
+  ): Promise<{
+    items: ManagedCourseItem[];
+    total: number;
+    counts: ManagedCourseCounts;
+  }> {
+    const managed = and(
+      isActive,
+      ne(course.status, 'ARCHIVED'),
+      creatorId ? eq(course.creatorId, creatorId) : undefined,
+    );
+    const where = and(
+      managed,
+      query.status ? eq(course.status, query.status) : undefined,
+    );
+    const programStats = this.programStats();
+    const [items, [{ total }], statusCounts] = await Promise.all([
+      this.db
+        .select({
+          ...courseColumns,
+          moduleCount: sql<number>`coalesce(${programStats.moduleCount}, 0)`,
+          lessonCount: sql<number>`coalesce(${programStats.lessonCount}, 0)`,
+        })
+        .from(course)
+        .leftJoin(programStats, eq(programStats.courseId, course.id))
+        .where(where)
+        // id as a tie-breaker keeps the pages stable
+        .orderBy(desc(course.createdAt), asc(course.id))
+        .limit(query.limit)
+        .offset((query.page - 1) * query.limit),
+      this.db.select({ total: count() }).from(course).where(where),
+      this.db
+        .select({ status: course.status, total: count() })
+        .from(course)
+        .where(managed)
+        .groupBy(course.status),
+    ]);
+    const countOf = (status: Course['status']) =>
+      statusCounts.find((row) => row.status === status)?.total ?? 0;
+    const published = countOf('PUBLISHED');
+    const draft = countOf('DRAFT');
+    return {
+      items,
+      total,
+      counts: { all: published + draft, published, draft },
+    };
+  }
+
+  // Public catalogue: one page of courses, the total and the option counts.
+  async listCatalogue(query: CatalogueQuery): Promise<{
+    items: CatalogueItem[];
+    total: number;
+    facets: CatalogueFacets;
+  }> {
+    const where = catalogueConditions(query);
+    const programStats = this.programStats();
     const [items, [{ total }], themeCounts, levelCounts] = await Promise.all([
       this.db
         .select({
@@ -172,7 +237,6 @@ export class CatalogueRepository {
           level: course.level,
           coverImageId: course.coverImageId,
           createdAt: course.createdAt,
-          // a course without modules has no row in programStats
           moduleCount: sql<number>`coalesce(${programStats.moduleCount}, 0)`,
           lessonCount: sql<number>`coalesce(${programStats.lessonCount}, 0)`,
           totalMinutes: sql<number>`coalesce(${programStats.totalMinutes}, 0)`,

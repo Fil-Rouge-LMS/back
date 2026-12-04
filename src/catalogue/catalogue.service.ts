@@ -14,8 +14,14 @@ import { canManageCourse } from './course-access.js';
 import type {
   CatalogueQuery,
   CreateCourseInput,
+  ManagedCoursesQuery,
   UpdateCourseInput,
 } from './course.schemas.js';
+
+// At least 1, so that "page 1 of 1" is shown for an empty result.
+function pageCount(total: number, limit: number): number {
+  return Math.max(1, Math.ceil(total / limit));
+}
 
 function courseNotFound() {
   return new NotFoundException({
@@ -40,8 +46,7 @@ export class CatalogueService {
       total,
       page: query.page,
       limit: query.limit,
-      // at least 1, so that "page 1 of 1" is shown for an empty result
-      totalPages: Math.max(1, Math.ceil(total / query.limit)),
+      totalPages: pageCount(total, query.limit),
       facets,
     };
   }
@@ -72,10 +77,18 @@ export class CatalogueService {
   }
 
   // A teacher lists their own courses; an admin lists every course.
-  listManagedCourses(actor: Actor): Promise<CourseView[]> {
-    return actor.roles.includes('ADMIN')
-      ? this.catalogueRepository.findAllActiveCourses()
-      : this.catalogueRepository.findActiveCoursesByCreator(actor.id);
+  async listManagedCourses(actor: Actor, query: ManagedCoursesQuery) {
+    const creatorId = actor.roles.includes('ADMIN') ? undefined : actor.id;
+    const { items, total, counts } =
+      await this.catalogueRepository.listManagedCourses(query, creatorId);
+    return {
+      items,
+      total,
+      page: query.page,
+      limit: query.limit,
+      totalPages: pageCount(total, query.limit),
+      counts,
+    };
   }
 
   async updateCourse(

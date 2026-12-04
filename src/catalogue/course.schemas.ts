@@ -49,13 +49,39 @@ export const updateCourseSchema = z
 export type CreateCourseInput = z.output<typeof createCourseSchema>;
 export type UpdateCourseInput = z.output<typeof updateCourseSchema>;
 
-// Query string of the public catalogue. An empty parameter (?theme=) counts as
+// Query strings of the course lists. An empty parameter (?theme=) counts as
 // absent, so that the front can always send every filter.
 const emptyToUndefined = (value: unknown) => (value === '' ? undefined : value);
 
 export const CATALOGUE_DEFAULT_LIMIT = 12;
-export const CATALOGUE_MAX_LIMIT = 50;
+export const MANAGED_COURSES_DEFAULT_LIMIT = 10;
+export const MAX_PAGE_LIMIT = 50;
 const SEARCH_MAX_LENGTH = 100;
+
+const PAGE_ERROR = 'La page doit être un nombre entier positif.';
+const LIMIT_ERROR = `La limite doit être comprise entre 1 et ${MAX_PAGE_LIMIT}.`;
+
+const pageParam = () =>
+  z.preprocess(
+    emptyToUndefined,
+    z.coerce
+      .number({ error: PAGE_ERROR })
+      .int({ error: PAGE_ERROR })
+      .min(1, { error: PAGE_ERROR })
+      .default(1),
+  );
+
+// Each list has its own default size; the client may ask for another one.
+const limitParam = (defaultLimit: number) =>
+  z.preprocess(
+    emptyToUndefined,
+    z.coerce
+      .number({ error: LIMIT_ERROR })
+      .int({ error: LIMIT_ERROR })
+      .min(1, { error: LIMIT_ERROR })
+      .max(MAX_PAGE_LIMIT, { error: LIMIT_ERROR })
+      .default(defaultLimit),
+  );
 
 export const catalogueQuerySchema = z.object({
   theme: z.preprocess(
@@ -77,31 +103,23 @@ export const catalogueQuerySchema = z.object({
       .transform((value) => value || undefined)
       .optional(),
   ),
-  page: z.preprocess(
-    emptyToUndefined,
-    z.coerce
-      .number({ error: 'La page doit être un nombre entier positif.' })
-      .int({ error: 'La page doit être un nombre entier positif.' })
-      .min(1, { error: 'La page doit être un nombre entier positif.' })
-      .default(1),
-  ),
-  limit: z.preprocess(
-    emptyToUndefined,
-    z.coerce
-      .number({
-        error: `La limite doit être comprise entre 1 et ${CATALOGUE_MAX_LIMIT}.`,
-      })
-      .int({
-        error: `La limite doit être comprise entre 1 et ${CATALOGUE_MAX_LIMIT}.`,
-      })
-      .min(1, {
-        error: `La limite doit être comprise entre 1 et ${CATALOGUE_MAX_LIMIT}.`,
-      })
-      .max(CATALOGUE_MAX_LIMIT, {
-        error: `La limite doit être comprise entre 1 et ${CATALOGUE_MAX_LIMIT}.`,
-      })
-      .default(CATALOGUE_DEFAULT_LIMIT),
-  ),
+  page: pageParam(),
+  limit: limitParam(CATALOGUE_DEFAULT_LIMIT),
 });
 
 export type CatalogueQuery = z.output<typeof catalogueQuerySchema>;
+
+// Courses of their managers (GET /catalogue/courses/mine). Archived courses
+// are never listed, so the status filter only offers drafts and published.
+export const MANAGED_COURSE_STATUSES = ['DRAFT', 'PUBLISHED'] as const;
+
+export const managedCoursesQuerySchema = z.object({
+  status: z.preprocess(
+    emptyToUndefined,
+    z.enum(MANAGED_COURSE_STATUSES, { error: 'Statut inconnu.' }).optional(),
+  ),
+  page: pageParam(),
+  limit: limitParam(MANAGED_COURSES_DEFAULT_LIMIT),
+});
+
+export type ManagedCoursesQuery = z.output<typeof managedCoursesQuerySchema>;

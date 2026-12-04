@@ -16,8 +16,11 @@ function setup(found: unknown = course, roles: string[] = []) {
       .fn()
       .mockImplementation((values) => ({ id: 'c1', ...values })),
     findActiveCourseById: vi.fn().mockResolvedValue(found),
-    findActiveCoursesByCreator: vi.fn().mockResolvedValue([course]),
-    findAllActiveCourses: vi.fn().mockResolvedValue([course]),
+    listManagedCourses: vi.fn().mockResolvedValue({
+      items: [course],
+      total: 21,
+      counts: { all: 21, published: 5, draft: 16 },
+    }),
     updateCourse: vi.fn().mockResolvedValue({ ...course, title: 'Nouveau' }),
     softDeleteCourse: vi.fn().mockResolvedValue(true),
     listCatalogue: vi
@@ -48,23 +51,56 @@ describe('CatalogueService', () => {
     );
   });
 
-  it('lists only their courses to a teacher', async () => {
-    const { service, repository } = setup();
+  describe('listManagedCourses', () => {
+    const query = { page: 2, limit: 10 };
 
-    await service.listManagedCourses(owner);
+    it('lists only their courses to a teacher', async () => {
+      const { service, repository } = setup();
 
-    expect(repository.findActiveCoursesByCreator).toHaveBeenCalledWith(
-      'teacher-a',
-    );
-    expect(repository.findAllActiveCourses).not.toHaveBeenCalled();
-  });
+      await service.listManagedCourses(owner, query);
 
-  it('lists every course to an admin', async () => {
-    const { service, repository } = setup();
+      expect(repository.listManagedCourses).toHaveBeenCalledWith(
+        query,
+        'teacher-a',
+      );
+    });
 
-    await service.listManagedCourses(admin);
+    it('lists every course to an admin', async () => {
+      const { service, repository } = setup();
 
-    expect(repository.findAllActiveCourses).toHaveBeenCalled();
+      await service.listManagedCourses(admin, query);
+
+      expect(repository.listManagedCourses).toHaveBeenCalledWith(
+        query,
+        undefined,
+      );
+    });
+
+    it('returns the page, the page count and the tab counts', async () => {
+      const { service } = setup();
+
+      await expect(service.listManagedCourses(owner, query)).resolves.toEqual({
+        items: [course],
+        total: 21,
+        page: 2,
+        limit: 10,
+        totalPages: 3,
+        counts: { all: 21, published: 5, draft: 16 },
+      });
+    });
+
+    it('counts one page for an empty list', async () => {
+      const { service, repository } = setup();
+      repository.listManagedCourses.mockResolvedValue({
+        items: [],
+        total: 0,
+        counts: { all: 0, published: 0, draft: 0 },
+      });
+
+      await expect(
+        service.listManagedCourses(owner, { page: 1, limit: 10 }),
+      ).resolves.toMatchObject({ totalPages: 1 });
+    });
   });
 
   it.each([

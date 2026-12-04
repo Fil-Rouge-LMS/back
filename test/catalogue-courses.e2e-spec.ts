@@ -136,24 +136,138 @@ describe('Course management (e2e)', () => {
   });
 
   describe('GET /api/catalogue/courses/mine', () => {
+    // A teacher of their own, so that the counts only see the courses below.
+    let teacher: Account;
+    let draftWithProgram: string;
+    let published: string;
+    let archived: string;
+    let deleted: string;
+
+    const mine = (account: Account, query: string = '') =>
+      http()
+        .get(`/api/catalogue/courses/mine${query}`)
+        .set('Cookie', account.cookie);
+
+    const setStatus = (id: string, status: 'PUBLISHED' | 'ARCHIVED') =>
+      db.update(course).set({ status }).where(eq(course.id, id));
+
+    beforeAll(async () => {
+      teacher = await signUpAs(app, nextEmail(), 'TEACHER');
+
+      // 2 modules, 3 lessons
+      draftWithProgram = (await createCourse(teacher)).id;
+      for (const lessonCount of [2, 1]) {
+        const { body } = await http()
+          .post(`/api/catalogue/courses/${draftWithProgram}/modules`)
+          .set('Cookie', teacher.cookie)
+          .send({ title: 'Module' })
+          .expect(201);
+        for (let i = 0; i < lessonCount; i++) {
+          await http()
+            .post(`/api/catalogue/modules/${body.data.id}/lessons`)
+            .set('Cookie', teacher.cookie)
+            .send({ title: 'Leçon' })
+            .expect(201);
+        }
+      }
+      await createCourse(teacher);
+      published = (await createCourse(teacher)).id;
+      await setStatus(published, 'PUBLISHED');
+      archived = (await createCourse(teacher)).id;
+      await setStatus(archived, 'ARCHIVED');
+      deleted = (await createCourse(teacher)).id;
+      await db
+        .update(course)
+        .set({ deletedAt: new Date() })
+        .where(eq(course.id, deleted));
+    });
+
+    it('returns one page with the tab counts, without archived or deleted courses', async () => {
+      const { body } = await mine(teacher).expect(200);
+
+      expect(body.status).toBe('success');
+      expect(body.data).toMatchObject({
+        total: 3,
+        page: 1,
+        limit: 10,
+        totalPages: 1,
+        counts: { all: 3, published: 1, draft: 2 },
+      });
+      const ids = body.data.items.map((c: { id: string }) => c.id);
+      expect(ids).toHaveLength(3);
+      expect(ids).not.toContain(archived);
+      expect(ids).not.toContain(deleted);
+    });
+
+    it('gives the number of modules and lessons of each course', async () => {
+      const { body } = await mine(teacher).expect(200);
+      type Item = { id: string; moduleCount: number; lessonCount: number };
+      const items = body.data.items as Item[];
+
+      expect(items.find((c) => c.id === draftWithProgram)).toMatchObject({
+        moduleCount: 2,
+        lessonCount: 3,
+      });
+      expect(items.find((c) => c.id === published)).toMatchObject({
+        moduleCount: 0,
+        lessonCount: 0,
+      });
+      expect(items[0]).not.toHaveProperty('deletedAt');
+    });
+
+    it('filters by status and keeps the counts of every tab', async () => {
+      const { body } = await mine(teacher, '?status=PUBLISHED').expect(200);
+
+      expect(body.data.items.map((c: { id: string }) => c.id)).toEqual([
+        published,
+      ]);
+      expect(body.data.total).toBe(1);
+      expect(body.data.counts).toEqual({ all: 3, published: 1, draft: 2 });
+    });
+
+    it('pages the courses, newest first, without overlap', async () => {
+      const first = await mine(teacher, '?limit=2').expect(200);
+      const second = await mine(teacher, '?limit=2&page=2').expect(200);
+
+      expect(first.body.data).toMatchObject({ limit: 2, totalPages: 2 });
+      expect(first.body.data.items).toHaveLength(2);
+      expect(second.body.data.items).toHaveLength(1);
+      const ids = [...first.body.data.items, ...second.body.data.items].map(
+        (c: { id: string }) => c.id,
+      );
+      expect(new Set(ids).size).toBe(3);
+      // the last one created comes first
+      expect(ids[0]).toBe(published);
+    });
+
     it('lists only their own courses to a teacher, every course to an admin', async () => {
       const ofA = await createCourse(teacherA);
       const ofB = await createCourse(teacherB);
 
-      const forA = await http()
-        .get('/api/catalogue/courses/mine')
-        .set('Cookie', teacherA.cookie)
-        .expect(200);
-      const idsForA = forA.body.data.map((c: { id: string }) => c.id);
+      const forA = await mine(teacherA, '?limit=50').expect(200);
+      const idsForA = forA.body.data.items.map((c: { id: string }) => c.id);
       expect(idsForA).toContain(ofA.id);
       expect(idsForA).not.toContain(ofB.id);
 
-      const forAdmin = await http()
-        .get('/api/catalogue/courses/mine')
-        .set('Cookie', admin.cookie)
-        .expect(200);
-      const idsForAdmin = forAdmin.body.data.map((c: { id: string }) => c.id);
+      const forAdmin = await mine(admin, '?limit=50').expect(200);
+      const idsForAdmin = forAdmin.body.data.items.map(
+        (c: { id: string }) => c.id,
+      );
       expect(idsForAdmin).toEqual(expect.arrayContaining([ofA.id, ofB.id]));
+    });
+
+    it('answers 400 in JSend to an invalid query', async () => {
+      const { body } = await mine(teacher, '?status=ARCHIVED&limit=51').expect(
+        400,
+      );
+
+      expect(body).toEqual({
+        status: 'fail',
+        data: {
+          status: 'Statut inconnu.',
+          limit: 'La limite doit être comprise entre 1 et 50.',
+        },
+      });
     });
   });
 
@@ -240,10 +354,12 @@ describe('Course management (e2e)', () => {
       await http().delete(path).set('Cookie', teacherA.cookie).expect(404);
 
       const mine = await http()
-        .get('/api/catalogue/courses/mine')
+        .get('/api/catalogue/courses/mine?limit=50')
         .set('Cookie', teacherA.cookie)
         .expect(200);
-      expect(mine.body.data.map((c: { id: string }) => c.id)).not.toContain(id);
+      expect(
+        mine.body.data.items.map((c: { id: string }) => c.id),
+      ).not.toContain(id);
 
       const [row] = await db
         .select({ deletedAt: course.deletedAt })

@@ -26,6 +26,8 @@ import {
   catalogueQuerySchema,
   createCourseSchema,
   type CreateCourseInput,
+  type ManagedCoursesQuery,
+  managedCoursesQuerySchema,
   updateCourseSchema,
   type UpdateCourseInput,
 } from './course.schemas.js';
@@ -63,10 +65,14 @@ export class CatalogueController {
   // Declared before ':courseId', otherwise "mine" would be read as an id.
   @Get('mine')
   @RequireRoles('ADMIN', 'TEACHER')
-  async listMyCourses(@CurrentActor() actor: Actor) {
+  async listMyCourses(
+    @CurrentActor() actor: Actor,
+    @Query(new ZodValidationPipe(managedCoursesQuerySchema))
+    query: ManagedCoursesQuery,
+  ) {
     return {
       status: 'success',
-      data: await this.catalogueService.listManagedCourses(actor),
+      data: await this.catalogueService.listManagedCourses(actor, query),
     };
   }
 
